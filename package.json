@@ -15,6 +15,10 @@
     "test": "node --test \"tests/unit/*.test.ts\" && node tests/run.mjs",
     "probe": "node scripts/probe-endpoint.mjs"
   },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
   "pi": {
     "extensions": ["./extensions/model-harness/index.ts"]
   }

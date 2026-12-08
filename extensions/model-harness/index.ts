@@ -16,11 +16,11 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { Config, Profile } from "./profile.ts";
-import { checkAliases, checkConfig, checkProfile, matchProfile } from "./profile.ts";
+import { checkAliases, checkConfig, checkProfile, matchProfile, processState } from "./profile.ts";
 
 type Role = "main" | "subagent";
 
@@ -95,9 +95,9 @@ export default async function (pi: ExtensionAPI) {
 	const hiddenSkills = new Set(cfg?.hideSkillsInSubagents ?? ["hexaharness"]);
 
 	// Depth marker: every child process that this pi process starts inherits depth + 1.
-	const depth = Number(process.env.MODEL_HARNESS_DEPTH ?? "0") || 0;
-	process.env.MODEL_HARNESS_DEPTH = String(depth + 1);
-	const role: Role = depth === 0 ? "main" : "subagent";
+	// pi loads this file again for /new, /resume, /fork and /reload, so the depth of the process is kept outside this function.
+	const state = processState();
+	const role: Role = state.depth === 0 ? "main" : "subagent";
 
 	const logPath = cfg?.log ? (isAbsolute(cfg.log) ? cfg.log : join(userDir, cfg.log)) : "";
 	// The log has model ids, profile ids and counters only. It has no prompt, code or tool output.
@@ -190,7 +190,7 @@ export default async function (pi: ExtensionAPI) {
 				const compat = { ...(cfg.compat ?? {}), ...((fromProfile.compat as object | undefined) ?? {}), ...((fromConfig.compat as object | undefined) ?? {}) };
 				if (Object.keys(compat).length > 0) definition.compat = compat;
 				definitions.set(id, { contextWindow: definition.contextWindow, maxTokens: definition.maxTokens, contextFrom });
-				return definition;
+				return definition as unknown as ProviderModelConfig; // the fields come from JSON files; pi checks them at registration
 			}),
 		});
 	}
@@ -205,7 +205,6 @@ export default async function (pi: ExtensionAPI) {
 	let active: Profile | undefined;
 	let activeFor = "";
 	let baseTools: string[] | undefined;
-	let exported: string[] = [];
 	let problemsShown = false;
 	const cliRestrictsTools = process.argv.some((a) => TOOL_FLAGS.includes(a));
 
@@ -230,9 +229,9 @@ export default async function (pi: ExtensionAPI) {
 		pi.setActiveTools(tools);
 		// The thinking level is set one time for each model selection. A later manual change stays.
 		if (active.thinkingLevel) pi.setThinkingLevel(active.thinkingLevel);
-		for (const name of exported) delete process.env[name];
-		exported = Object.keys(active.env ?? {});
-		for (const name of exported) process.env[name] = active.env![name];
+		for (const name of state.exported) delete process.env[name];
+		state.exported = Object.keys(active.env ?? {});
+		for (const name of state.exported) process.env[name] = active.env![name];
 		log({ event: "apply", why, model: key, underlying: ours ? underlyingOf(m.id) : m.id, profile: active.id, tools });
 		if (ctx.hasUI) {
 			try {

@@ -4,10 +4,27 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, matchProfile, normalizeModelName } from "../../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, checkProfile, matchProfile, normalizeModelName, processState } from "../../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const valid = { id: "a", match: ["a"] };
+
+test("processState gives depth 0 to the first pi process and depth 1 to a pi process that it starts", () => {
+	const env: Record<string, string | undefined> = {};
+	assert.equal(processState(env, {}).depth, 0);
+	assert.equal(env.MODEL_HARNESS_DEPTH, "1"); // what a child process inherits
+	assert.equal(processState({ ...env }, {}).depth, 1);
+});
+
+test("processState keeps the depth when pi loads the extension again in the same process", () => {
+	const env: Record<string, string | undefined> = {};
+	const store = {};
+	const first = processState(env, store);
+	const again = processState(env, store); // /new, /resume, /fork and /reload load the extension again
+	assert.equal(again.depth, 0);
+	assert.equal(again, first);
+	assert.equal(env.MODEL_HARNESS_DEPTH, "1");
+});
 
 test("normalizeModelName removes the organization, lowers the case and joins words with a hyphen", () => {
 	assert.equal(normalizeModelName("moonshotai/Kimi K3.1-Pro"), "kimi-k3.1-pro");

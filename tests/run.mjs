@@ -157,6 +157,10 @@ async function rpc(model, steps, dir = agentDir) {
 			send({ type: "set_model", provider: "internal", modelId });
 			await until(`model change to ${modelId}`, (r) => r.type === "response" && r.command === "set_model");
 		},
+		newSession: async () => {
+			send({ type: "new_session" });
+			await until("new session", (r) => r.type === "response" && r.command === "new_session");
+		},
 		harness: async () => {
 			const report = until("/harness report", (r) => r.type === "extension_ui_request" && r.method === "notify" && String(r.message).startsWith("model-harness  role="));
 			send({ type: "prompt", message: "/harness" });
@@ -472,6 +476,21 @@ test("T18", () => {
 	const listed = listModels(dir).rows.some((l) => /^internal\s+llm-latest\s/.test(l));
 	check("T18", "request fields that the endpoint refuses are dropped: for every model, or for one served id", listed && llm && !("parallel_tool_calls" in llm) && medium?.parallel_tool_calls === false && big && !("top_p" in big) && big.temperature === 1,
 		`llm-latest.parallel_tool_calls=${llm?.parallel_tool_calls} medium-latest.parallel_tool_calls=${medium?.parallel_tool_calls} big-latest.top_p=${big?.top_p} big-latest.temperature=${big?.temperature} llmInModelList=${listed}`);
+});
+
+test("T19", async () => {
+	// pi loads the extension again in the same process for /new, /resume, /fork and /reload.
+	reset();
+	await rpc("small-latest", async (s) => {
+		await s.prompt("one"); // this profile disables the subagent tool
+		await s.newSession();
+		await s.setModel("big-latest");
+		await s.prompt("two");
+	});
+	const req = requests();
+	const toolsOk = !piPackage || (!req[0]?.tools.includes("subagent") && req[1]?.tools.includes("subagent"));
+	check("T19", "new session in the same process: the role stays main and the tools of the earlier profile do not stay", req.length === 2 && req[0].role === "main" && req[1].role === "main" && req[1].marker === "kimi-k3.1-pro" && toolsOk,
+		`requests=${req.length} roles=${req.map((r) => r.role)} profiles=${req.map((r) => r.marker)} subagentTool=${req.map((r) => r.tools.includes("subagent"))}`);
 });
 
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.

@@ -13,7 +13,7 @@ const original = readFileSync(file, "utf8");
 const MUTATIONS = [
 	{ fail: ["T1b"], what: "endpoint compat flags are not merged", find: "const compat = { ...(cfg.compat ?? {}), ", put: "const compat = { " },
 	{ fail: ["T1c"], what: "the API key of the model list request is not read from the environment", find: "headers.authorization = `Bearer ${envRef(cfg.apiKey)}`", put: "headers.authorization = `Bearer ${cfg.apiKey}`" },
-	{ fail: ["T2", "T8"], what: "every process has the role main", find: 'const role: Role = depth === 0 ? "main" : "subagent";', put: 'const role = "main" as Role;' },
+	{ fail: ["T2", "T8"], what: "every process has the role main", find: 'const role: Role = state.depth === 0 ? "main" : "subagent";', put: 'const role = "main" as Role;' },
 	{ fail: ["T3"], what: "the profile is applied one time only", find: "if (key === activeFor) return;", put: "if (activeFor) return;" },
 	{ fail: ["T4b"], what: "no soft turn limit", find: "if (!soft || warned || turns < soft || event.toolResults.length === 0) return undefined;", put: "return undefined;" },
 	{ fail: ["T4c"], what: "no hard turn limit", find: "if (!hard || turns < hard) return undefined;", put: "if (hard >= 0) return undefined;" },
@@ -24,7 +24,7 @@ const MUTATIONS = [
 	{ fail: ["T5d"], what: "the model list request has no time limit", find: "signal: AbortSignal.timeout(cfg.discoveryTimeoutMs ?? 3000),", put: "" },
 	{ fail: ["T5f"], what: "ids that are only in aliases.json are not served", find: "for (const id of Object.keys(staticAliases)) if (!served.includes(id)) served.push(id);", put: "" },
 	{ fail: ["T5g"], what: "aliases.json is not tried when the endpoint name matches no profile", find: "[reported.get(servedId), staticAliases[servedId], servedId]", put: "[reported.get(servedId) ?? staticAliases[servedId], servedId]" },
-	{ fail: ["T6"], what: "profile environment variables are not exported", find: "for (const name of exported) process.env[name] = active.env![name];", put: "" },
+	{ fail: ["T6"], what: "profile environment variables are not exported", find: "for (const name of state.exported) process.env[name] = active.env![name];", put: "" },
 	{ fail: ["T7"], what: "no repair of a tool call that arrives as text", find: "} else if (LOOKS_LIKE_TOOL_CALL.test(text) && textRepairs < (active?.repair?.toolCallAsText ?? 0)) {", put: "} else if (LOOKS_LIKE_TOOL_CALL.test(text) && textRepairs < 0) {" },
 	{ fail: ["T7b"], what: "the text repair has no limit", find: "} else if (LOOKS_LIKE_TOOL_CALL.test(text) && textRepairs < (active?.repair?.toolCallAsText ?? 0)) {", put: "} else if (LOOKS_LIKE_TOOL_CALL.test(text) && (active?.repair?.toolCallAsText ?? 0) > 0) {" },
 	{ fail: ["T8"], what: "a subagent keeps the subagent tool", find: 'if (role === "subagent") disable.add("subagent"); // one level of delegation only', put: "" },
