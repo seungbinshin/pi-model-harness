@@ -47,6 +47,9 @@ export interface Findings {
 
 export const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const KINDS = ["chat", "embedding", "reranker"];
+/** The last sentence of a problem when a settings file is not used. A problem without it is a warning: the file is used. */
+export const FILE_NOT_USED = "The file is not used.";
+
 const PROFILE_FIELDS = ["id", "match", "kind", "notes", "model", "thinkingLevel", "tools", "prompt", "subagentPrompt", "request", "budget", "repair", "env"];
 const CONFIG_FIELDS = ["provider", "baseUrl", "apiKey", "api", "headers", "compat", "dropRequestFields", "models", "log", "discoveryTimeoutMs", "hideSkillsInSubagents"];
 
@@ -165,19 +168,19 @@ export function loadProfiles(dirs: string[], problems: string[]): Profile[] {
 			try {
 				raw = decodeText(readFileSync(path));
 			} catch (error) {
-				problems.push(`${path}: the file cannot be read (${(error as Error).message}). The file is not used.`);
+				problems.push(`${path}: the file cannot be read (${(error as Error).message}). ${FILE_NOT_USED}`);
 				continue;
 			}
 			let value: unknown;
 			try {
 				value = JSON.parse(raw);
 			} catch (error) {
-				problems.push(`${path}: not valid JSON (${(error as Error).message}). The file is not used.`);
+				problems.push(`${path}: not valid JSON (${(error as Error).message}). ${FILE_NOT_USED}`);
 				continue;
 			}
 			const found = checkProfile(value);
 			for (const warning of found.warnings) problems.push(`${path}: ${warning}`);
-			for (const error of found.errors) problems.push(`${path}: ${error}. The file is not used.`);
+			for (const error of found.errors) problems.push(`${path}: ${error}. ${FILE_NOT_USED}`);
 			if (found.errors.length > 0) continue;
 			const profile = { ...(value as Profile) };
 			let usable = true;
@@ -187,7 +190,7 @@ export function loadProfiles(dirs: string[], problems: string[]): Profile[] {
 				const text = readPromptFile(isAbsolute(named) ? named : join(dirname(path), named));
 				if (text) profile[field] = text;
 				else {
-					problems.push(`${path}: "${field}" ends in ".md", so it names a file, and the file "${named}" cannot be read or is empty. Prompt text must not end in ".md". The file is not used.`);
+					problems.push(`${path}: "${field}" ends in ".md", so it names a file, and the file "${named}" cannot be read or is empty. Prompt text must not end in ".md". ${FILE_NOT_USED}`);
 					usable = false;
 				}
 			}

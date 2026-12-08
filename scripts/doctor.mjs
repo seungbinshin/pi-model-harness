@@ -15,7 +15,7 @@
 //   bash          yes  a bash is found, and "bash --version" runs
 //   config.json   yes  the file is there and has no error
 //   aliases.json  no   the file has no error
-//   profiles      yes  the bundled profiles and the user profiles have no problem
+//   profiles      yes  every profile file is used (a warning does not fail the line)
 //   endpoint      yes  the model list request succeeds (not sent with --no-endpoint)
 //   Python        no   python3 or python is 3.12 or later. Only HexaHarness needs Python.
 import { spawnSync } from "node:child_process";
@@ -188,7 +188,7 @@ async function main(args) {
 		return 1;
 	}
 	line("ok", "Node.js", true, node);
-	const { checkAliases, checkConfig, decodeText, loadProfiles } = await import("../extensions/model-harness/profile.ts");
+	const { checkAliases, checkConfig, decodeText, FILE_NOT_USED, loadProfiles } = await import("../extensions/model-harness/profile.ts");
 	const { discoverModels, envRef } = await import("../extensions/model-harness/resolve.ts");
 
 	report("pi", true, checkPi());
@@ -226,11 +226,15 @@ async function main(args) {
 	}
 
 	// The same profile directories as the extension: the bundled profiles, then the user profiles.
+	// A problem that ends with FILE_NOT_USED stops a profile file. Any other problem is a warning: the file is used.
 	const problems = [];
 	const userProfiles = join(userDir, "profiles");
 	const profiles = loadProfiles([join(root, "profiles"), userProfiles], problems);
-	if (problems.length > 0) line("FAIL", "profiles", true, count(problems.length, "problem"), problems);
-	else line("ok", "profiles", true, `${count(profiles.length, "profile")}: the bundled profiles${existsSync(userProfiles) ? ` and ${userProfiles}` : ""}`);
+	const notUsed = problems.filter((p) => p.endsWith(FILE_NOT_USED)).length;
+	const warnings = problems.length - notUsed;
+	const loaded = `${count(profiles.length, "profile")}: the bundled profiles${existsSync(userProfiles) ? ` and ${userProfiles}` : ""}`;
+	if (notUsed > 0) line("FAIL", "profiles", true, `${count(notUsed, "profile file")} not used${warnings > 0 ? `, ${count(warnings, "warning")}` : ""}`, problems);
+	else line("ok", "profiles", true, `${loaded}${warnings > 0 ? `, ${count(warnings, "warning")}` : ""}`, problems);
 
 	// The same request as the extension at each start, with the same time limit.
 	if (!options.endpoint) line("skip", "endpoint", false, "not checked (--no-endpoint)");

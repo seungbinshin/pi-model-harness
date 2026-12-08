@@ -206,19 +206,27 @@ async function probeModel(id) {
 		rows.push(["parallel_tool_calls: false", single.ok ? `accepted; ${plural(single.json?.choices?.[0]?.message?.tool_calls?.length ?? 0)} in one reply` : `rejected (${why(single)})`]);
 		if (!single.ok) drop.push("parallel_tool_calls");
 
-		let last;
+		// The four forms without reasoning_content. When all four fail, the four forms again with reasoning_content on the
+		// assistant message: an endpoint that needs the field refuses every form without it.
+		const FORMS = [[null, false], ["", false], [null, true], ["", true]];
+		let firstFailure;
 		let passed;
-		for (const [content, withName] of [[null, false], ["", false], [null, true], ["", true]]) {
-			last = await call(CHAT, { ...base, messages: roundTrip(content, withName), tools: [TOOLS[0]] });
-			if (last.ok) {
+		for (const withReasoning of [false, true]) {
+			for (const [content, withName] of FORMS) {
+				const r = await call(CHAT, { ...base, messages: roundTrip(content, withName, withReasoning ? { reasoning_content: "(probe)" } : {}), tools: [TOOLS[0]] });
+				if (!r.ok) {
+					if (!withReasoning) firstFailure = r; // the reason of the row: the last form without reasoning_content
+					continue;
+				}
 				form = [content, withName];
-				passed = [content === "" ? '"" as the assistant content' : undefined, withName ? "a name on the tool result" : undefined].filter(Boolean);
+				passed = [withReasoning ? "reasoning_content on the assistant message" : undefined, content === "" ? '"" as the assistant content' : undefined, withName ? "a name on the tool result" : undefined].filter(Boolean);
 				if (content === "") compat.requiresNonNullAssistantContent = true;
 				if (withName) compat.requiresToolResultName = true;
 				break;
 			}
+			if (passed) break;
 		}
-		rows.push(["tool result round trip", passed ? (passed.length ? `ok with ${passed.join(" and ")}` : "ok") : `failed (${why(last)})`]);
+		rows.push(["tool result round trip", passed ? (passed.length ? `ok with ${passed.join(" and ")}` : "ok") : `failed (${why(firstFailure)})`]);
 	}
 
 	// pi sends an assistant message back with "reasoning_content" when the reply had it, or when the compat flag

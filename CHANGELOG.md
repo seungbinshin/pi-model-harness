@@ -33,6 +33,7 @@
 
 - 환경 점검 `npm run doctor`: 사내 설정에 필요한 항목마다 한 줄을 출력한다. 필수 항목이 실패하면 종료 코드가 1이다.
 - 조사 보고서에 `reasoning pass-back` 행이 있다. 엔드포인트가 `reasoning_content`를 요구하면 `compat.requiresReasoningContentOnAssistantMessages`를 제안한다.
+- 도구 결과 왕복이 `reasoning_content` 없이는 모두 거부되면, `reasoning_content`를 넣고 다시 조사한다. 그래서 그런 엔드포인트에서도 `requiresNonNullAssistantContent`와 `requiresToolResultName`을 찾는다.
 - 조사 보고서의 마지막 절 `Checks to do by hand`: 스크립트가 찾을 수 없어서 손으로 확인할 항목.
 
 ### 문서

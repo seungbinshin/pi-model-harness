@@ -94,7 +94,7 @@ npm run doctor
 | `bash` | 예 | bash를 찾고 `bash --version`이 실행된다. Windows에서는 Git Bash를 찾는다 |
 | `config.json` | 예 | 파일이 있고 오류가 없다. 오류와 경고를 한 줄씩 보여준다 |
 | `aliases.json` | 아니오 | 파일에 오류가 없다. 파일이 없으면 `skip`이다 |
-| `profiles` | 예 | 번들 프로필과 사용자 프로필에 문제가 없다 |
+| `profiles` | 예 | 쓰지 않는 프로필 파일이 없다. 경고만 있으면 `ok`이고 경고 수가 나온다. 문제는 한 줄씩 보여준다 |
 | `endpoint` | 예 | 모델 목록 요청이 성공한다. 설명에 서빙 id의 수나 실패 원인이 나온다 |
 | `Python` | 아니오 | `python3` 또는 `python`이 3.12 이상이다. HexaHarness만 Python을 쓴다 |
 
@@ -147,11 +147,11 @@ npm test
 기대 결과:
 
 ```
-# pass 95
+# pass 96
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-56 passed, 0 failed, 1 skipped
+59 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -309,7 +309,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `57 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
+기대 결과: `60 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
 
 폐쇄망에서는 HexaHarness의 첫 실행에 Python 3.12 이상과 패키지 색인 미러가 필요하다. 실제 모델로만 할 수 있는 확인도 1개 있다: `change` 작업 1개를 `complete`까지 끝낸다. 자세한 내용은 [docs/hexaharness.md](docs/hexaharness.md)에 있다.
 
@@ -675,7 +675,7 @@ node scripts/probe-endpoint.mjs [옵션]
 | `chat_template_kwargs` | `thinkingFormat: qwen-chat-template`을 쓸 수 있는지 |
 | 도구 호출 | 구조화된 호출인지, 글로 오는지. 글로 오면 `repair.toolCallAsText`가 필요하다 |
 | 병렬 도구 호출 | 응답 1개에 도구 호출이 몇 개 오는지 |
-| 도구 결과 왕복 | `compat.requiresNonNullAssistantContent`, `compat.requiresToolResultName` |
+| 도구 결과 왕복 | `compat.requiresNonNullAssistantContent`, `compat.requiresToolResultName`. 네 형식이 모두 거부되면 assistant 메시지에 `reasoning_content`를 넣고 네 형식을 다시 보낸다 |
 | reasoning 전달: 같은 왕복을 assistant 메시지에 `reasoning_content`가 있을 때와 없을 때 보낸다 | 있을 때만 받으면 `compat.requiresReasoningContentOnAssistantMessages`. 없을 때만 받으면 Notes에 그 모델이 나온다 |
 | 매우 큰 출력 한도 | 오류 메시지의 컨텍스트 한계 → `models.<id>.contextWindow` |
 
@@ -704,7 +704,7 @@ node eval/report.mjs eval/results                                # 표와 채택
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 95개 + 통합 검사 57개
+npm test                    # 단위 테스트 96개 + 통합 검사 60개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -764,8 +764,8 @@ npm run lint                # 구문 검사
 | E1, E2 | 평가 실행기가 모든 실행을 기록하고 보고서의 모든 열에 값이 있음. 변형 폴더가 적용되고 보고서가 기준선과 비교해서 판정함 |
 | E3 | 제한 시간을 넘은 pi 실행, 실패한 `setup.sh`, 엔드포인트가 거부한 모델 요청을 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 다시 실행하면 과제의 이전 기록을 바꿈. 과제 폴더 경로에 공백이 있음 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용(reasoning 전달 행과 마지막 절 `Checks to do by hand` 포함), 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
-| P4 | 조사 스크립트: assistant 메시지에 `reasoning_content`가 없으면 거부하는 엔드포인트에서 `needs reasoning_content`를 보고하고 `compat.requiresReasoningContentOnAssistantMessages`를 제안함 |
-| D1, D2 | 환경 점검: 올바른 설정에서 필수 항목이 모두 `ok`이고 API 키와 엔드포인트 주소를 출력하지 않음. 오류가 있는 `config.json`이면 종료 코드 1이고 필드 이름을 출력함 |
+| P4, P5 | 조사 스크립트: assistant 메시지에 `reasoning_content`가 없으면 거부하고 tool 메시지에 이름을 요구하는 엔드포인트에서, 도구 결과 왕복의 형식을 찾고 `needs reasoning_content`를 보고하며 `requiresReasoningContentOnAssistantMessages`와 `requiresToolResultName`을 제안함. `reasoning_content`를 거부하는 엔드포인트에서 `rejects reasoning_content`와 그 모델의 Notes 줄 |
+| D1, D2, D3, D4 | 환경 점검: 올바른 설정에서 필수 항목이 모두 `ok`이고 API 키와 엔드포인트 주소를 출력하지 않음. 오류가 있는 `config.json`이면 종료 코드 1이고 필드 이름을 출력함. 오류 메시지 안의 주소(사용자 정보 포함)와 키를 가림. 프로필 경고는 `ok`와 경고 수, 쓰지 않는 프로필 파일은 `FAIL` |
 
 `tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 46개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
@@ -778,8 +778,8 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 95개 통과 |
-| 통합 검사 | 57개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 56개 통과, `T6` 건너뜀 |
+| 단위 테스트 | 96개 통과 |
+| 통합 검사 | 60개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 59개 통과, `T6` 건너뜀 |
 | 변이 검사 | 46개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |

@@ -47,8 +47,9 @@ const localBash = (() => {
 const noBash = localBash ? false : "no bash on this computer";
 
 test("runScript gives the exit status of a script in a directory whose name has a space", { skip: noBash }, () => {
-	const dir = join(mkdtempSync(join(tmpdir(), "pi-model-harness-unit-")), "a dir with space");
-	dirs.push(dir);
+	const parent = mkdtempSync(join(tmpdir(), "pi-model-harness-unit-"));
+	dirs.push(parent); // the removal at the end takes the directory with the space too
+	const dir = join(parent, "a dir with space");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "s.sh"), "echo to-stderr >&2\nexit 3\n");
 	const result = runScript(localBash as string, join(dir, "s.sh"), { cwd: dir, env: { ...process.env }, timeoutMs: 30000 });

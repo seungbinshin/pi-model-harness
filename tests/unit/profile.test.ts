@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, decodeText, loadProfiles, matchProfile, normalizeModelName } from "../../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, checkProfile, decodeText, FILE_NOT_USED, loadProfiles, matchProfile, normalizeModelName } from "../../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const valid = { id: "a", match: ["a"] };
@@ -245,4 +245,15 @@ test("the bundled profiles load with no problem and their prompts are text", () 
 	assert.equal(matchProfile(bundled, "DeepSeek-V4.1-Flash-1017-batch")?.id, "deepseek-v4.1-flash-1017");
 	assert.equal(matchProfile(bundled, "Unknown-1"), undefined);
 	assert.match(bundled.find((p) => p.id === "qwen4-35b-a3b")!.prompt!, /^Do one step at a time\. Read a file before you edit it\./);
+});
+
+test("loadProfiles: a problem of a file that is not used ends with FILE_NOT_USED, and a warning does not", () => {
+	const dir = filesIn({ "warn.json": { id: "warn", match: ["warn"], colour: "red" }, "bad.json": { id: "bad" }, "broken.json": "{ " });
+	const problems: string[] = [];
+	const profiles = loadProfiles([dir], problems);
+	assert.equal(FILE_NOT_USED, "The file is not used.");
+	assert.deepEqual(profiles.map((p) => p.id), ["warn"]);
+	const notUsed = problems.filter((p) => p.endsWith(FILE_NOT_USED));
+	assert.ok(notUsed.some((p) => p.includes("bad.json")) && notUsed.some((p) => p.includes("broken.json")), problems.join("\n"));
+	assert.ok(problems.some((p) => p.includes("warn.json") && p.includes('"colour"') && !p.endsWith(FILE_NOT_USED)), problems.join("\n"));
 });

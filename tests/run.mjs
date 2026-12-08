@@ -982,26 +982,44 @@ test("P3", async () => {
 	check("P3", "probe of an endpoint that does not answer ends with an error status and names the cause", run.status === 1 && /model list request failed/.test(run.stderr + run.stdout), `exit=${run.status} ${(run.stderr || run.stdout).trim().split("\n").pop()}`);
 });
 
-test("P4", async () => {
-	// A mock endpoint that refuses an assistant message without reasoning_content, as some servers of reasoning models do.
-	const state = join(temp, "mock-needs-reasoning");
+/** Starts a mock endpoint with strict modes, probes big-latest, and gives the report. */
+async function probeStrict(name, strictModes) {
+	const state = join(temp, `mock-${name}`);
 	mkdirSync(state, { recursive: true });
 	writeFileSync(join(state, "mapping.json"), JSON.stringify({ "big-latest": "moonshotai/Kimi-K3.1-Pro" }));
-	const strictMock = await startMock({ stateDir: state, env: { MOCK_REJECT: "", MOCK_STRICT: "needs-reasoning" } });
-	let report = "";
-	let run;
+	const strictMock = await startMock({ stateDir: state, env: { MOCK_REJECT: "", MOCK_STRICT: strictModes } });
 	try {
-		const out = join(temp, "facts-needs-reasoning.md");
-		run = probe(["--config", join(temp, "none", "config.json"), "--base-url", strictMock.url, "--models", "big-latest", "--no-limit-check", "--out", out]);
-		report = existsSync(out) ? readFileSync(out, "utf8") : "";
+		const out = join(temp, `facts-${name}.md`);
+		const run = probe(["--config", join(temp, "none", "config.json"), "--base-url", strictMock.url, "--models", "big-latest", "--no-limit-check", "--out", out]);
+		return { run, report: existsSync(out) ? readFileSync(out, "utf8") : "" };
 	} finally {
 		strictMock.stop();
 	}
-	const row = section(report, "big-latest").split("\n").find((line) => line.startsWith("| reasoning pass-back |"));
+}
+const rowOf = (report, check) => section(report, "big-latest").split("\n").find((line) => line.startsWith(`| ${check} |`));
+
+test("P4", async () => {
+	// A mock endpoint that refuses an assistant message without reasoning_content, and a tool message without a name.
+	const { run, report } = await probeStrict("needs-reasoning", "needs-reasoning,tool-name");
+	const roundTrip = rowOf(report, "tool result round trip");
+	const passBack = rowOf(report, "reasoning pass-back");
+	const compat = suggestion(report)?.compat ?? {};
+	check("P4", "probe finds a model that needs reasoning_content on assistant messages, the round trip form with it, and suggests the compat flags",
+		run.status === 0 && roundTrip === "| tool result round trip | ok with reasoning_content on the assistant message and a name on the tool result |" && passBack === "| reasoning pass-back | needs reasoning_content |" &&
+			compat.requiresReasoningContentOnAssistantMessages === true && compat.requiresToolResultName === true && !("requiresNonNullAssistantContent" in compat),
+		`exit=${run.status} roundTrip=${JSON.stringify(roundTrip ?? null)} passBack=${JSON.stringify(passBack ?? null)} compat=${JSON.stringify(compat)}`);
+});
+
+test("P5", async () => {
+	// A mock endpoint that refuses an assistant message with reasoning_content.
+	const { run, report } = await probeStrict("rejects-reasoning", "rejects-reasoning");
+	const passBack = rowOf(report, "reasoning pass-back");
+	const notes = report.split("## Notes")[1]?.split("\n## ")[0] ?? "";
+	const note = notes.split("\n").some((line) => line.startsWith("- big-latest:") && line.includes("reasoning_content"));
 	const got = suggestion(report);
-	check("P4", "probe finds a model that needs reasoning_content on assistant messages, and suggests the compat flag",
-		run?.status === 0 && row === "| reasoning pass-back | needs reasoning_content |" && got?.compat?.requiresReasoningContentOnAssistantMessages === true,
-		`exit=${run?.status} row=${JSON.stringify(row ?? null)} suggestion=${JSON.stringify(got)}`);
+	check("P5", "probe finds an endpoint that rejects reasoning_content, names the model in the notes, and suggests no reasoning flag",
+		run.status === 0 && passBack === "| reasoning pass-back | rejects reasoning_content |" && note && got !== undefined && !JSON.stringify(got).includes("requiresReasoningContentOnAssistantMessages"),
+		`exit=${run.status} passBack=${JSON.stringify(passBack ?? null)} note=${note} suggestion=${JSON.stringify(got)}`);
 });
 
 // The environment check: scripts/doctor.mjs prints one line for each thing that the in-house setup needs.
@@ -1027,6 +1045,29 @@ test("D2", () => {
 	check("D2", "environment check of a config.json with an error ends with status 1 and names the field",
 		run.status === 1 && doctorLine(output, "config.json").startsWith("FAIL") && output.includes('"models.big-latest"'),
 		`exit=${run.status} configLine=${JSON.stringify(doctorLine(output, "config.json"))} namesField=${output.includes('"models.big-latest"')} ${(run.stderr ?? "").trim().split("\n")[0]}`);
+});
+
+test("D3", () => {
+	// fetch refuses a URL with credentials, and its message has the URL. The output must not show it.
+	const dir = makeAgent("agent-doctor-credentials", { config: { ...baseConfig, baseUrl: "http://user:pw@127.0.0.1:9/v1" } });
+	const run = doctor(["--agent-dir", dir]);
+	const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+	const endpoint = doctorLine(run.stdout ?? "", "endpoint");
+	const leaked = ["user:pw", "127.0.0.1", "mock-key"].filter((text) => output.includes(text));
+	check("D3", "environment check masks the endpoint address and the API key in an error",
+		run.status === 1 && endpoint.startsWith("FAIL") && endpoint.includes("<hidden>") && leaked.length === 0,
+		`exit=${run.status} endpointLine=${JSON.stringify(endpoint)} leaked=${JSON.stringify(leaked)}`);
+});
+
+test("D4", () => {
+	// A warning does not stop a profile file. An error does.
+	const warned = doctor(["--agent-dir", makeAgent("agent-doctor-profile-warning", { profiles: { "warn.json": { id: "warn", match: ["warn"], colour: "red" } } }), "--no-endpoint"]);
+	const failed = doctor(["--agent-dir", makeAgent("agent-doctor-profile-error", { profiles: { "bad.json": { id: "bad" } } }), "--no-endpoint"]);
+	const warnLine = doctorLine(warned.stdout ?? "", "profiles");
+	const errorLine = doctorLine(failed.stdout ?? "", "profiles");
+	check("D4", "environment check: a profile warning is ok with its count, a profile file that is not used fails",
+		warned.status === 0 && warnLine.startsWith("ok ") && warnLine.includes("1 warning") && (warned.stdout ?? "").includes('"colour"') && failed.status === 1 && errorLine.startsWith("FAIL"),
+		`warning: exit=${warned.status} line=${JSON.stringify(warnLine)} namesField=${(warned.stdout ?? "").includes('"colour"')}; error: exit=${failed.status} line=${JSON.stringify(errorLine)}`);
 });
 
 let mock;
