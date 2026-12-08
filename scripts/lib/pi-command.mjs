@@ -1,4 +1,4 @@
-// How the checks start pi: node plus the pi script, without a shell. The form is the same on every platform.
+// How the checks and the tools of this repository start pi: node plus the pi script, without a shell. The form is the same on every platform.
 // pi's own subagent example starts pi in this way. On Windows the command "pi" is the file pi.cmd,
 // and Node.js does not start a .cmd file without a shell.
 import { execFileSync, execSync } from "node:child_process";

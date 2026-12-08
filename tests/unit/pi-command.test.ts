@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { packageCandidates, piInvocation, readPiPackage } from "../lib/pi-command.mjs";
+import { packageCandidates, piInvocation, readPiPackage } from "../../scripts/lib/pi-command.mjs";
 
 const NPM_WINDOWS = "C:\\Users\\a\\AppData\\Roaming\\npm";
 const PACKAGE_WINDOWS = `${NPM_WINDOWS}\\node_modules\\@earendil-works\\pi-coding-agent`;

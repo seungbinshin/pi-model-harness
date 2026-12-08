@@ -14,7 +14,7 @@ import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { closedPort, startMock } from "./lib/mock-process.mjs";
-import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
+import { findPiPackage, piInvocation } from "../scripts/lib/pi-command.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.MOCK_PORT || 0);
@@ -53,7 +53,7 @@ function makeAgent(name, { config = baseConfig, aliases, profiles = {} } = {}) {
 	return dir;
 }
 
-// pi is started as node plus the pi script, without a shell (tests/lib/pi-command.mjs says why).
+// pi is started as node plus the pi script, without a shell (scripts/lib/pi-command.mjs says why).
 const piPackage = findPiPackage();
 let piCommand; // set before the first check
 

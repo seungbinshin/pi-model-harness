@@ -723,9 +723,10 @@ profiles/prompts/*.md                 번들 프로필의 프롬프트
 examples/                             config.json, aliases.json, 에이전트 정의의 예
 scripts/probe-endpoint.mjs            엔드포인트 조사
 scripts/lint.mjs                      구문 검사
+scripts/lib/pi-command.mjs            pi 시작 방법: node와 pi 스크립트로 시작한다
 tests/unit/                           단위 테스트
 tests/run.mjs                         통합 검사
-tests/lib/                            검사 실행기의 부품: 모의 엔드포인트 시작, pi 시작 방법
+tests/lib/                            검사 실행기의 부품: 모의 엔드포인트 시작
 tests/mutation.mjs                    변이 검사
 tests/mock/server.mjs                 모의 엔드포인트
 tests/fixtures/agent/                 검사용 pi 에이전트 폴더
