@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, decodeText, loadProfiles, matchProfile, normalizeModelName, processState } from "../../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, checkProfile, decodeText, loadProfiles, matchProfile, normalizeModelName } from "../../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const valid = { id: "a", match: ["a"] };
@@ -38,23 +38,6 @@ test("decodeText reads UTF-16 text with a byte order mark, as Windows PowerShell
 	assert.equal(decodeText(Buffer.concat([Buffer.from([0xff, 0xfe]), littleEndian])), text);
 	const bigEndian = Buffer.from(littleEndian).swap16();
 	assert.equal(decodeText(Buffer.concat([Buffer.from([0xfe, 0xff]), bigEndian])), text);
-});
-
-test("processState gives depth 0 to the first pi process and depth 1 to a pi process that it starts", () => {
-	const env: Record<string, string | undefined> = {};
-	assert.equal(processState(env, {}).depth, 0);
-	assert.equal(env.MODEL_HARNESS_DEPTH, "1"); // what a child process inherits
-	assert.equal(processState({ ...env }, {}).depth, 1);
-});
-
-test("processState keeps the depth when pi loads the extension again in the same process", () => {
-	const env: Record<string, string | undefined> = {};
-	const store = {};
-	const first = processState(env, store);
-	const again = processState(env, store); // /new, /resume, /fork and /reload load the extension again
-	assert.equal(again.depth, 0);
-	assert.equal(again, first);
-	assert.equal(env.MODEL_HARNESS_DEPTH, "1");
 });
 
 test("normalizeModelName removes the organization, lowers the case and joins words with a hyphen", () => {

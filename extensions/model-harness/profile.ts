@@ -40,30 +40,6 @@ export interface Profile {
 	env?: Record<string, string>; // exported to the tools of this process, for example HEXAHARNESS_PROFILE
 }
 
-export interface ProcessState {
-	depth: number; // 0: a person started this pi process. 1 or more: a pi process started it (a subagent).
-	exported: string[]; // names of the environment variables that the active profile set in this process
-}
-
-const STATE_KEY = Symbol.for("pi-model-harness.process-state");
-
-/**
- * The state that must stay when pi loads the extension again in the same process (/new, /resume, /fork, /reload).
- * The first call reads the depth that the parent process left in the environment, then writes depth + 1 for the
- * child processes of this process. Later calls give the same object.
- */
-export function processState(env: Record<string, string | undefined> = process.env, store: object = globalThis): ProcessState {
-	const holder = store as Record<symbol, ProcessState | undefined>;
-	let state = holder[STATE_KEY];
-	if (!state) {
-		const depth = Number(env.MODEL_HARNESS_DEPTH ?? "0") || 0;
-		env.MODEL_HARNESS_DEPTH = String(depth + 1);
-		state = { depth, exported: [] };
-		holder[STATE_KEY] = state;
-	}
-	return state;
-}
-
 export interface Findings {
 	errors: string[]; // the file is not used
 	warnings: string[]; // the file is used; the named part has no effect or is doubtful

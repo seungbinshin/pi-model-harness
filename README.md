@@ -572,7 +572,7 @@ node scripts/probe-endpoint.mjs [옵션]
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 41개 + 통합 검사 42개
+npm test                    # 단위 테스트 65개 + 통합 검사 42개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -627,7 +627,7 @@ npm run lint                # 구문 검사
 | T21 | 번들 프롬프트 파일의 글이 요청에 들어감 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 33개다.
+`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 34개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -638,9 +638,9 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 41개 통과 |
+| 단위 테스트 | 65개 통과 |
 | 통합 검사 | 42개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 41개 통과, `T6` 건너뜀 |
-| 변이 검사 | 33개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 변이 검사 | 34개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 
@@ -689,6 +689,10 @@ npm run lint                # 구문 검사
 ```
 extensions/model-harness/index.ts     확장 (pi 이벤트 처리)
 extensions/model-harness/profile.ts   pi 없이 동작하는 함수: 이름 맞추기, 설정 점검, 프로필 읽기
+extensions/model-harness/resolve.ts   pi 없이 동작하는 함수: 모델 목록 요청, 서빙 id → 실제 모델 이름 → 프로필
+extensions/model-harness/guards.ts    pi 없이 동작하는 함수: 응답 복구, 턴 예산
+extensions/model-harness/apply.ts     pi 없이 동작하는 함수: 프로세스 깊이, 도구 목록, 환경 변수
+extensions/model-harness/parallel.ts  parallel_execute 도구
 profiles/*.json                       번들 프로필
 profiles/prompts/*.md                 번들 프로필의 프롬프트
 examples/                             config.json, aliases.json, 에이전트 정의의 예
