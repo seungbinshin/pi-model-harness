@@ -858,7 +858,8 @@ test("E2", () => {
 
 test("E3", async () => {
 	// A task set in a directory whose name has a space. Run A: a pi run past the time limit (the mock answers after 30 s),
-	// a pi run past the time limit whose bash command still runs, and a setup that fails. Run B: a setup that fails, then a task that passes.
+	// a pi run past the time limit whose bash command still runs, and a setup that fails.
+	// Run B: a setup that fails, a task that passes, and a task whose model request the endpoint refuses. Run C: run B with --repeat 1.
 	reset();
 	const tasks = join(temp, "eval tasks with space");
 	const marker = join(temp, "eval-late.txt");
@@ -872,6 +873,7 @@ test("E3", async () => {
 	task("a-slow", "EVAL-SLOW Wait for the reply.");
 	task("a-slow-tool", `EVAL-SLOW-TOOL ${marker.split("\\").join("/")}`);
 	task("bad-setup", "EVAL-NOOP Say that the work is complete.", "exit 3\n");
+	task("error-task", "EVAL-ERROR Say hello.");
 	cpSync(join(evalTasks, "pass-task"), join(tasks, "pass-task"), { recursive: true });
 	const outA = join(temp, "eval-results-a");
 	const outB = join(temp, "eval-results-b");
@@ -879,19 +881,31 @@ test("E3", async () => {
 	const runA = evalTool("run.mjs", ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "a-slow,a-slow-tool,bad-setup", "--repeat", "1", "--timeout-ms", "3000", "--agent-dir", agentDir, "--out", outA]);
 	const secondsA = (Date.now() - startedA) / 1000;
 	const endedA = Date.now();
-	const runB = evalTool("run.mjs", ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "bad-setup,pass-task", "--repeat", "1", "--agent-dir", agentDir, "--out", outB]);
+	const callB = ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "bad-setup,pass-task,error-task", "--agent-dir", agentDir, "--out", outB];
+	const runB = evalTool("run.mjs", [...callB, "--repeat", "2"]);
+	const badB = evalRecord(outB, "default", "bad-setup", 1);
+	const passB = evalRecord(outB, "default", "pass-task", 1);
+	const errorB = evalRecord(outB, "default", "error-task", 1);
+	const errorText = errorB ? readFileSync(errorB.file, "utf8") : "";
+	const runC = evalTool("run.mjs", [...callB, "--repeat", "1"]);
+	const dirC = join(outB, existsSync(outB) ? readdirSync(outB)[0] ?? "" : "", "big-latest", "default");
+	const filesC = existsSync(dirC) ? readdirSync(dirC).sort() : [];
+	const reportC = reportJson(outB);
+	const errorRuns = (reportC.summaries ?? []).find((s) => s.task === "error-task")?.errorRuns;
 	// The bash command of a-slow-tool writes the marker 4 s after it starts, unless the runner stopped it with pi.
 	await new Promise((resolve) => setTimeout(resolve, Math.max(0, 4500 - (Date.now() - endedA))));
 	const slow = evalRecord(outA, "default", "a-slow", 1);
 	const slowTool = evalRecord(outA, "default", "a-slow-tool", 1);
 	const badA = evalRecord(outA, "default", "bad-setup", 1);
-	const badB = evalRecord(outB, "default", "bad-setup", 1);
-	const passB = evalRecord(outB, "default", "pass-task", 1);
-	check("E3", "a pi run past the time limit and a setup that fails are recorded, the runner continues, and no child process of pi stays",
-		runA.status === 0 && runB.status === 0 && slow?.phase === "pi-timeout" && slow.timedOut === true && slow.success === false && slowTool?.phase === "pi-timeout" &&
-			badA?.phase === "setup" && badA.piExit === null && badB?.phase === "setup" && passB?.phase === "done" && passB.success === true && secondsA < 25 && !existsSync(marker),
-		`exit=${runA.status}/${runB.status} a-slow=${slow?.phase},timedOut=${slow?.timedOut} a-slow-tool=${slowTool?.phase} bad-setup=${badA?.phase},piExit=${badA?.piExit}/${badB?.phase} pass-task=${passB?.phase},${passB?.success} ` +
-			`runASeconds=${secondsA.toFixed(1)} commandOfStoppedPiRan=${existsSync(marker)} ${(runA.stderr || runB.stderr || "").trim().split("\n").pop() ?? ""}`);
+	check("E3", "a pi run past the time limit, a setup that fails and a refused model request are recorded, the runner continues, no child process of pi stays, and a second call replaces the records of a task",
+		runA.status === 0 && runB.status === 0 && runC.status === 0 && slow?.phase === "pi-timeout" && slow.timedOut === true && slow.success === false && slowTool?.phase === "pi-timeout" &&
+			badA?.phase === "setup" && badA.piExit === null && badB?.phase === "setup" && passB?.phase === "done" && passB.success === true &&
+			errorB?.errorTurns >= 1 && errorB.inputTokens === null && errorB.phase === "done" && errorB.success === true && !/EVAL-ERROR|refused|400/.test(errorText) &&
+			filesC.join() === "bad-setup-1.jsonl,error-task-1.jsonl,pass-task-1.jsonl" && /replaced 2 earlier record file\(s\) of error-task/.test(runC.stdout) && errorRuns === 1 &&
+			/1 request error\(s\): 400/.test(runB.stdout) && secondsA < 25 && !existsSync(marker),
+		`exit=${runA.status}/${runB.status}/${runC.status} a-slow=${slow?.phase},timedOut=${slow?.timedOut} a-slow-tool=${slowTool?.phase} bad-setup=${badA?.phase},piExit=${badA?.piExit}/${badB?.phase} pass-task=${passB?.phase},${passB?.success} ` +
+			`error-task=${errorB?.phase},${errorB?.success},errorTurns=${errorB?.errorTurns},inputTokens=${errorB?.inputTokens},errorTextInRecord=${/EVAL-ERROR|refused|400/.test(errorText)} filesAfterC=${filesC} errorRuns=${errorRuns} ` +
+			`runASeconds=${secondsA.toFixed(1)} commandOfStoppedPiRan=${existsSync(marker)} ${(runA.stderr || runB.stderr || runC.stderr || "").trim().split("\n").pop() ?? ""}`);
 });
 
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.

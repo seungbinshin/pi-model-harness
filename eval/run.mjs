@@ -273,11 +273,12 @@ async function runOne(task, n) {
 	const startedAt = new Date(started).toISOString();
 	const scriptEnv = { ...process.env, TASK_DIR: taskDir };
 	let cause = "";
+	let errorNote = "";
 
 	const setup = runScript(bash, join(taskDir, "setup.sh"), { cwd: work, env: scriptEnv, timeoutMs: SCRIPT_TIMEOUT_MS });
 	await settle();
 	/** @type {Record<string, unknown>} */
-	let figures = { wallMs: null, success: false, phase: "setup", checkExit: null, piExit: null, timedOut: null, turns: null, toolCalls: null, inputTokens: null, outputTokens: null, repairs: null, budget: null, hexaharness: null, extensionErrors: null };
+	let figures = { wallMs: null, success: false, phase: "setup", checkExit: null, piExit: null, timedOut: null, turns: null, toolCalls: null, errorTurns: null, inputTokens: null, outputTokens: null, repairs: null, budget: null, hexaharness: null, extensionErrors: null };
 	if (setup.status !== 0) cause = `setup.sh ${setup.timedOut ? "timed out" : `exit ${setup.status}`}${setup.stderrTail ? `: ${lastLine(setup.stderrTail)}` : ""}`;
 	else {
 		const logFile = join(scratch, "harness.log");
@@ -286,13 +287,20 @@ async function runOne(task, n) {
 		const run = await runPi({ cwd: work, env, prompt: prompts.get(task), eventsFile: keepEvents ? join(scratch, "events.jsonl") : undefined });
 		await settle();
 		const log = countHarnessLog(existsSync(logFile) ? readFileSync(logFile, "utf8") : "");
+		const { turns, toolCalls, errorTurns, firstError, inputTokens, outputTokens } = run.counts;
+		// A failed model request does not stop pi (exit status 0). The console names it; the record has the count only.
+		if (errorTurns > 0) errorNote = `${errorTurns} request error(s): ${firstError}`;
 		figures = {
 			...figures,
 			wallMs: run.wallMs,
 			phase: run.timedOut ? "pi-timeout" : "check",
 			piExit: run.exit,
 			timedOut: run.timedOut,
-			...run.counts,
+			turns,
+			toolCalls,
+			errorTurns,
+			inputTokens,
+			outputTokens,
 			repairs: log.repairs,
 			budget: log.budget,
 			extensionErrors: run.counts.extensionErrors + run.stderrErrors,
@@ -316,9 +324,24 @@ async function runOne(task, n) {
 	removeDirs(current.dirs);
 	current.dirs = [];
 	const seconds = ((Date.now() - started) / 1000).toFixed(1);
-	console.log(`${record.success ? "PASS" : "FAIL"}  ${task}  ${n}  ${record.phase}  ${seconds} s${cause ? `  (${cause})` : ""}`);
+	console.log(`${record.success ? "PASS" : "FAIL"}  ${task}  ${n}  ${record.phase}  ${seconds} s${cause ? `  (${cause})` : ""}${errorNote ? `  ${errorNote}` : ""}`);
+}
+
+/**
+ * Removes the record files of a task that an earlier call of the same day, model and variant left: <task>-<n>.jsonl and <task>-<n>.events.jsonl.
+ * The records of one task are then always the records of one runner call. The full file name must match: task "a" keeps the records of task "a-1".
+ */
+function replaceEarlierRecords(task) {
+	if (!existsSync(outDir)) return;
+	const own = new RegExp(`^${safe(task).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d+(\\.events)?\\.jsonl$`);
+	const files = readdirSync(outDir).filter((f) => own.test(f));
+	for (const f of files) rmSync(join(outDir, f), { force: true });
+	if (files.length > 0) console.log(`replaced ${files.length} earlier record file(s) of ${task}`);
 }
 
 console.log(`model ${modelArg}, variant ${label}, ${taskIds.length} task(s) x ${repeat}, pi ${version.stdout.trim()}, bash ${bash}\nrecords: ${outDir}`);
-for (const task of taskIds) for (let n = 1; n <= repeat; n++) await runOne(task, n);
+for (const task of taskIds) {
+	replaceEarlierRecords(task);
+	for (let n = 1; n <= repeat; n++) await runOne(task, n);
+}
 process.exit(0);

@@ -105,7 +105,7 @@ npm test
 기대 결과:
 
 ```
-# pass 90
+# pass 93
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
@@ -618,14 +618,16 @@ node eval/report.mjs eval/results                                # 표와 채택
 
 - 과제는 `prompt.md`, `setup.sh`, `check.sh`가 있는 폴더다. 판정은 `check.sh`의 종료 코드다. 예제 과제 2개가 `eval/tasks/`에 있다. 사내 과제는 저장소 밖에 두고 `--tasks-dir`로 준다.
 - 실행마다 기록 1개를 `eval/results/`에 쓴다. 기록에는 수치만 있다. 프롬프트와 도구 출력은 없다.
-- 채택 규칙: 성공률이 기준선보다 낮지 않고, 토큰 중앙값 또는 턴 중앙값이 낮다.
+- 채택 규칙: 성공률이 기준선보다 낮지 않고, 토큰 중앙값 또는 턴 중앙값이 낮다. 다음 항목은 앞에서 채택한 변형을 기준선으로 비교한다(`--baseline`).
+- 모델 요청이 오류로 끝난 실행(엔드포인트의 요청 한도, 받지 않는 요청 필드)은 기록의 `errorTurns`와 보고서의 `Error runs` 열에 나온다. 이런 실행이 있으면 판정하지 않는다.
+- 같은 날 같은 모델과 변형으로 다시 실행하면 과제마다 이전 기록을 바꾼다.
 - 채택한 값은 [docs/profile-decisions.md](docs/profile-decisions.md)에 쓴다.
 - `setup.sh`와 `check.sh`는 bash로 실행한다. Windows에서는 Git Bash를 쓴다. 찾지 못하면 `--shell`로 경로를 준다.
 
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 90개 + 통합 검사 54개
+npm test                    # 단위 테스트 93개 + 통합 검사 54개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -683,7 +685,7 @@ npm run lint                # 구문 검사
 | T22, T23, T24 | 평가용 환경 변수: `MODEL_HARNESS_PROFILES_DIR`가 사용자 프로필 폴더를 대신함(없는 폴더면 번들 프로필만 쓰고 stderr에 원인). `MODEL_HARNESS_BASELINE`이면 모든 모델이 pi 기본 동작이고 경고가 없음. `MODEL_HARNESS_LOG`가 로그 파일을 정함(상대 경로 포함) |
 | T24b | `/harness`가 설정한 평가용 환경 변수를 보여줌. `MODEL_HARNESS_BASELINE`이 `MODEL_HARNESS_PROFILES_DIR`보다 우선 |
 | E1, E2 | 평가 실행기가 모든 실행을 기록하고 보고서의 모든 열에 값이 있음. 변형 폴더가 적용되고 보고서가 기준선과 비교해서 판정함 |
-| E3 | 제한 시간을 넘은 pi 실행과 실패한 `setup.sh`를 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 과제 폴더 경로에 공백이 있음 |
+| E3 | 제한 시간을 넘은 pi 실행, 실패한 `setup.sh`, 엔드포인트가 거부한 모델 요청을 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 다시 실행하면 과제의 이전 기록을 바꿈. 과제 폴더 경로에 공백이 있음 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
 `tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 46개다.
@@ -697,7 +699,7 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 90개 통과 |
+| 단위 테스트 | 93개 통과 |
 | 통합 검사 | 54개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 53개 통과, `T6` 건너뜀 |
 | 변이 검사 | 46개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |

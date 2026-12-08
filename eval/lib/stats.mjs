@@ -10,6 +10,7 @@
  * @property {number | null} [wallMs]
  * @property {number | null} [turns]
  * @property {number | null} [toolCalls]
+ * @property {number | null} [errorTurns]
  * @property {number | null} [inputTokens]
  * @property {number | null} [outputTokens]
  * @property {{ toolCallAsText: number, emptyResponse: number } | null} [repairs]
@@ -30,6 +31,7 @@
  * @property {number | null} wallSecondsMedian    the time of the pi step
  * @property {number} repairs                     repair requests of all runs
  * @property {number} budgetStops                 runs in which the soft or the hard turn limit fired
+ * @property {number} errorRuns                   runs with a model request that ended with an error
  * @property {number | null} harnessEvents        HexaHarness trip wires of all runs; null when no run has HexaHarness events
  */
 
@@ -73,6 +75,7 @@ function summaryOf(model, variant, task, records) {
 		wallSecondsMedian: medianOf(records, (r) => (isNum(r.wallMs) ? r.wallMs / 1000 : null)),
 		repairs: records.reduce((sum, r) => sum + (r.repairs ? (isNum(r.repairs.toolCallAsText) ? r.repairs.toolCallAsText : 0) + (isNum(r.repairs.emptyResponse) ? r.repairs.emptyResponse : 0) : 0), 0),
 		budgetStops: records.filter((r) => r.budget && (num(r.budget.soft) > 0 || num(r.budget.hard) > 0)).length,
+		errorRuns: records.filter((r) => num(r.errorTurns) > 0).length,
 		harnessEvents: withHexa.length === 0 ? null : withHexa.reduce((sum, r) => sum + num(r.hexaharness?.sensorRegression) + num(r.hexaharness?.repeatedError), 0),
 	};
 }
@@ -132,6 +135,8 @@ const taskSet = (summaries, model, variant) =>
 /**
  * One decision for each model + variant that is not the baseline. It compares the "(all)" summaries. No baseline for the model: adopt null, reason "no baseline".
  * A task set or a run count that differs from the baseline: adopt null, reason "the task set differs from the baseline".
+ * Then: request errors in the variant or in the baseline give adopt null. A request error can come from an endpoint limit
+ * or from a request field that the endpoint refuses: a figure from such a run is not a figure of the model.
  * @param {Summary[]} summaries
  * @param {string} baselineVariant
  * @returns {Array<{ model: string, variant: string, adopt: boolean | null, reason: string }>}
@@ -145,13 +150,18 @@ export function decisions(summaries, baselineVariant) {
 			out.push({ model: s.model, variant: s.variant, adopt: null, reason: "the task set differs from the baseline" });
 			continue;
 		}
+		if (baseline && (s.errorRuns > 0 || baseline.errorRuns > 0)) {
+			const reason = `request errors: ${s.errorRuns} run(s) of the variant and ${baseline.errorRuns} run(s) of the baseline have a model request that ended with an error. Find the cause and run them again.`;
+			out.push({ model: s.model, variant: s.variant, adopt: null, reason });
+			continue;
+		}
 		out.push({ model: s.model, variant: s.variant, ...decide(s, baseline) });
 	}
 	return out;
 }
 
 const cell = (text) => String(text).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-const HEADER = "| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | HexaHarness events |";
+const HEADER = "| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |";
 
 /**
  * One table for each model + variant (medians; a missing figure is "-"), with a last row "(all)".
@@ -167,9 +177,9 @@ export function toMarkdown(summaries, { baseline = "default" } = {}) {
 	for (const model of models) {
 		const variants = [...new Set(summaries.filter((s) => s.model === model).map((s) => s.variant))];
 		for (const variant of variants) {
-			lines.push(`## ${cell(model)} / ${cell(variant)}`, "", HEADER, "|---|---|---|---|---|---|---|---|---|---|");
+			lines.push(`## ${cell(model)} / ${cell(variant)}`, "", HEADER, "|---|---|---|---|---|---|---|---|---|---|---|");
 			for (const s of summaries.filter((x) => x.model === model && x.variant === variant)) {
-				const cells = [s.task, s.runs, percent(s.successRate), figure(s.turnsMedian), figure(s.toolCallsMedian), figure(s.tokensMedian), figure(s.wallSecondsMedian), s.repairs, s.budgetStops, figure(s.harnessEvents)];
+				const cells = [s.task, s.runs, percent(s.successRate), figure(s.turnsMedian), figure(s.toolCallsMedian), figure(s.tokensMedian), figure(s.wallSecondsMedian), s.repairs, s.budgetStops, s.errorRuns, figure(s.harnessEvents)];
 				lines.push(`| ${cells.map(cell).join(" | ")} |`);
 			}
 			lines.push("");

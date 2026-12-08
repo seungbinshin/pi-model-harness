@@ -14,12 +14,29 @@ after(() => {
 // Real lines of "pi --mode json" (pi 1.8.0), cut.
 const TURN_END = '{"type":"turn_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"echo check"}}],"usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":15},"stopReason":"toolUse"},"toolResults":[]}';
 const TOOL_END = '{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"check\\n"}]},"isError":false,"durationMs":14}';
+// A real turn_end line of a request that the endpoint refused (pi 1.8.0 exits with status 0), cut.
+const REFUSED = '{"type":"turn_end","message":{"role":"assistant","content":[],"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0},"stopReason":"error","errorMessage":"400: {\\"message\\":\\"Unrecognized request argument supplied: temperature\\",\\"type\\":\\"invalid_request_error\\"}","durationMs":33},"toolResults":[]}';
 const turnEnd = (usage?: Record<string, number>) => JSON.stringify({ type: "turn_end", message: { role: "assistant", content: [], ...(usage ? { usage } : {}) }, toolResults: [] });
 
 test("createEventCounter counts turns, tool calls, tokens and extension errors; a line that is not JSON is skipped", () => {
 	const counter = createEventCounter();
 	for (const line of [TURN_END, TOOL_END, turnEnd(), "not json", '{"type":"extension_error","error":"x"}']) counter.add(line);
-	assert.deepEqual(counter.result(), { turns: 2, toolCalls: 1, inputTokens: 10, outputTokens: 5, extensionErrors: 1 });
+	assert.deepEqual(counter.result(), { turns: 2, toolCalls: 1, inputTokens: 10, outputTokens: 5, errorTurns: 0, firstError: "", extensionErrors: 1 });
+});
+
+test("createEventCounter counts model requests that ended with an error, and keeps the first message as one short line", () => {
+	const counter = createEventCounter();
+	counter.add(REFUSED);
+	const result = counter.result();
+	assert.equal(result.errorTurns, 1);
+	assert.ok(result.firstError.startsWith("400:"), result.firstError);
+	assert.ok(!/[\r\n]/.test(result.firstError) && result.firstError.length <= 200);
+	assert.deepEqual([result.inputTokens, result.outputTokens], [null, null]);
+	const long = createEventCounter();
+	long.add(JSON.stringify({ type: "turn_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: `first line\n${"x".repeat(500)}` } }));
+	long.add(REFUSED);
+	assert.equal(long.result().errorTurns, 2);
+	assert.ok(long.result().firstError.startsWith("first line x") && long.result().firstError.length <= 200);
 });
 
 test("createEventCounter adds cache tokens to the input tokens", () => {

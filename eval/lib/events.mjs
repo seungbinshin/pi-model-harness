@@ -17,13 +17,17 @@ const num = (value) => (typeof value === "number" && Number.isFinite(value) ? va
  * turns: lines with type "turn_end". toolCalls: lines with type "tool_execution_end". Tokens: for each "turn_end" line, from message.usage:
  * inputTokens += input + cacheRead + cacheWrite, outputTokens += output (numbers only). Both are null when no line has usage.
  * A usage whose numbers are all 0 is not usage: pi gives zeros when the endpoint reports no usage.
+ * errorTurns: "turn_end" lines whose message.stopReason is "error" (a model request that failed: pi 1.8.0 still exits with status 0).
+ * firstError: message.errorMessage of the first such line, as one line of 200 characters or less. It is for the console only, never for the record.
  * extensionErrors: lines with type "extension_error".
- * @returns {{ add(line: string): void, result(): { turns: number, toolCalls: number, inputTokens: number | null, outputTokens: number | null, extensionErrors: number } }}
+ * @returns {{ add(line: string): void, result(): { turns: number, toolCalls: number, inputTokens: number | null, outputTokens: number | null, errorTurns: number, firstError: string, extensionErrors: number } }}
  */
 export function createEventCounter() {
 	let turns = 0;
 	let toolCalls = 0;
 	let extensionErrors = 0;
+	let errorTurns = 0;
+	let firstError = "";
 	/** @type {number | null} */
 	let inputTokens = null;
 	/** @type {number | null} */
@@ -34,6 +38,10 @@ export function createEventCounter() {
 			if (!event) return;
 			if (event.type === "turn_end") {
 				turns++;
+				if (event.message?.stopReason === "error") {
+					errorTurns++;
+					if (errorTurns === 1) firstError = String(event.message.errorMessage ?? "no error message").replace(/\s+/g, " ").trim().slice(0, 200);
+				}
 				const usage = event.message?.usage;
 				if (!usage || typeof usage !== "object") return;
 				const input = num(usage.input) + num(usage.cacheRead) + num(usage.cacheWrite);
@@ -44,7 +52,7 @@ export function createEventCounter() {
 			} else if (event.type === "tool_execution_end") toolCalls++;
 			else if (event.type === "extension_error") extensionErrors++;
 		},
-		result: () => ({ turns, toolCalls, inputTokens, outputTokens, extensionErrors }),
+		result: () => ({ turns, toolCalls, inputTokens, outputTokens, errorTurns, firstError, extensionErrors }),
 	};
 }
 

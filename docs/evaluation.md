@@ -78,6 +78,7 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
    5. HexaHarness 모듈(`env.HEXAHARNESS_PROFILE`)
 3. 채택 규칙: 성공률이 기준선보다 낮지 않고, 토큰 중앙값 또는 턴 중앙값이 기준선보다 낮으면 채택한다. `eval/report.mjs`가 이 규칙으로 판정한다.
 4. 채택한 값과 그 수치를 `docs/profile-decisions.md`에 쓴다. 다음 항목은 채택한 값 위에서 시험한다.
+5. 다음 항목을 비교할 때는 앞에서 채택한 변형이 기준선이다: `node eval/report.mjs eval/results --baseline <채택한 변형>`. 그래야 보고서가 새 항목의 효과만 보여준다.
 
 반복 횟수는 3회가 최소다. 과제가 적으면 실행 1회의 차이는 결과가 아니다. 차이가 작으면 반복을 늘려서 다시 측정한다.
 
@@ -88,6 +89,24 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 | `no baseline` | 같은 모델의 기준선 기록이 없다 |
 | `the task set differs from the baseline` | 과제 묶음이나 과제별 실행 횟수가 기준선과 다르다 |
 | `the token median and the turn median cannot be compared` | 양쪽 중 한쪽에 토큰 수치와 턴 수치가 없다 |
+| `request errors: ...` | 변형이나 기준선에 모델 요청이 오류로 끝난 실행이 있다. [요청 오류](#요청-오류)를 본다 |
+
+### 요청 오류
+
+모델 요청이 오류로 끝나도 pi 1.8.0은 종료 코드 0으로 끝난다. 그 턴의 `turn_end`에 `stopReason: "error"`가 있다.
+이런 실행의 수치는 모델의 수치가 아니다. 엔드포인트의 상태가 결과를 정했기 때문이다.
+
+- 기록: `errorTurns`가 오류로 끝난 요청의 수다. 오류 글은 기록에 쓰지 않는다.
+- 실행기 출력: 그 실행의 줄 끝에 `<N> request error(s): <첫 오류>`가 붙는다.
+- 보고서: `Error runs` 열이 오류가 있는 실행의 수다. 변형이나 기준선의 `(all)` 행에 오류 실행이 있으면 판정하지 않는다.
+- 실행의 성공은 그대로 `check.sh`의 종료 코드다.
+
+흔한 원인:
+
+- 엔드포인트의 분당 요청 수 한도. 실행 사이에 시간을 두거나 한도를 확인한다.
+- 엔드포인트가 받지 않는 요청 필드. 변형 프로필의 `request`나 샘플링 값이 원인일 수 있다. 엔드포인트 조사 스크립트(`scripts/probe-endpoint.mjs`)로 확인한다.
+
+원인을 고친 다음 그 변형과 기준선을 다시 실행한다.
 
 ### 다시 평가할 때
 
@@ -98,7 +117,7 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 ## 기록
 
 기록은 `<결과 폴더>/<날짜>/<모델>/<변형>/<과제>-<번호>.jsonl`에 JSON 1줄로 쓴다. 날짜는 실행기를 시작한 날의 현지 날짜다. 이름의 `/`, `\`, `:`는 `_`로 바꾼다.
-같은 날 같은 모델과 변형으로 다시 실행하면 같은 번호의 기록을 덮어쓴다. 따로 두려면 `--out`이나 `--label`을 준다.
+같은 날 같은 모델과 변형으로 다시 실행하면, 실행기는 과제의 첫 실행 전에 그 과제의 이전 기록 파일(`<과제>-<번호>.jsonl`, `<과제>-<번호>.events.jsonl`)을 지우고 `replaced <k> earlier record file(s) of <과제>`를 출력한다. 그래서 한 과제의 기록은 언제나 실행기 호출 1번의 기록이다. 이전 기록을 남기려면 `--out`이나 `--label`을 다르게 준다.
 
 | 필드 | 내용 |
 |---|---|
@@ -106,6 +125,7 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 | `success` | `phase`가 `done`일 때만 `true` |
 | `wallMs` | pi 단계의 시간 |
 | `turns`, `toolCalls` | pi의 `turn_end`, `tool_execution_end` 이벤트 수 |
+| `errorTurns` | 오류로 끝난 모델 요청의 수 |
 | `inputTokens`, `outputTokens` | 턴마다 엔드포인트가 알려준 사용량의 합. 입력에는 캐시 토큰을 더한다. 엔드포인트가 사용량을 주지 않으면 `null`이다 |
 | `repairs`, `budget` | 확장 로그의 복구와 턴 예산 이벤트 수 |
 | `hexaharness` | 작업 폴더의 HexaHarness trip wire 수(`sensor-regression`, `repeated-error`). HexaHarness 이벤트가 없으면 `null` |
@@ -123,6 +143,7 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 | Turns, Tool calls, Tokens, Wall s | 중앙값. 그 수치가 있는 실행만 쓴다. 수치가 없으면 `-` |
 | Repairs | 복구 요청 수의 합 |
 | Budget stops | 소프트 또는 하드 턴 한도가 작동한 실행의 수 |
+| Error runs | 모델 요청이 오류로 끝난 실행의 수 |
 | HexaHarness events | trip wire 수의 합. HexaHarness 이벤트가 있는 실행이 없으면 `-` |
 
 ```bash

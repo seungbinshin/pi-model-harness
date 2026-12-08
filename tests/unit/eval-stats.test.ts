@@ -26,7 +26,7 @@ function sample(variant = "v", tasks = ["a", "b"]) {
 }
 
 const summary = (successRate: number, tokensMedian: number | null, turnsMedian: number | null) => ({
-	model: "m", variant: "v", task: "(all)", runs: 4, successRate, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, budgetStops: 0, harnessEvents: null,
+	model: "m", variant: "v", task: "(all)", runs: 4, successRate, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, budgetStops: 0, errorRuns: 0, harnessEvents: null,
 });
 
 test("median: no value gives null; an even count gives the mean of the two middle values", () => {
@@ -65,6 +65,25 @@ test("summarize: budget stops count the runs with a budget event; HexaHarness ev
 	const a = summarize(records).find((s) => s.task === "a");
 	assert.equal(a?.budgetStops, 2);
 	assert.equal(a?.harnessEvents, 2);
+});
+
+test("summarize: error runs count the runs with a model request that ended with an error; a record without the field counts as 0", () => {
+	const records = [record("a", 1, { errorTurns: 2 }), record("a", 2, { errorTurns: 0 }), record("a", 3)];
+	assert.equal(summarize(records).find((s) => s.task === "a")?.errorRuns, 1);
+});
+
+test("decisions: request errors in the variant or the baseline give no decision", () => {
+	const withError = (variant: string) => sample(variant).map((r, i) => (i === 0 ? { ...r, errorTurns: 1 } : r));
+	for (const records of [[...sample("default"), ...withError("v2")], [...withError("default"), ...sample("v2")]]) {
+		const [d] = decisions(summarize(records), "default");
+		assert.equal(d.adopt, null);
+		assert.ok(d.reason.startsWith("request errors:"), d.reason);
+	}
+	const [d] = decisions(summarize([...withError("default"), ...withError("v2")]), "default");
+	assert.equal(d.reason, "request errors: 1 run(s) of the variant and 1 run(s) of the baseline have a model request that ended with an error. Find the cause and run them again.");
+	// The checks for the baseline and the task set come first.
+	assert.equal(decisions(summarize(withError("v2")), "default")[0].reason, "no baseline");
+	assert.equal(decisions(summarize([...sample("default"), ...withError("v2").slice(1)]), "default")[0].reason, "the task set differs from the baseline");
 });
 
 test("decide: adopt when the success rate is not lower and the token or the turn median is lower", () => {
@@ -109,7 +128,7 @@ test("decisions: one for each variant that is not the baseline; a different task
 
 test("toMarkdown prints every column, with - for a missing figure and never NaN, null or undefined", () => {
 	const text = toMarkdown(summarize(sample()));
-	assert.ok(text.includes("| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | HexaHarness events |"), text);
+	assert.ok(text.includes("| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |"), text);
 	const row = text.split("\n").find((line) => line.startsWith("| b | 2 | 0% |")) ?? "";
 	assert.ok(row, text);
 	assert.equal(row.split("|").map((cell) => cell.trim())[6], "-");

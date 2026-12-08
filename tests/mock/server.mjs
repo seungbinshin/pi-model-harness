@@ -13,7 +13,7 @@
 // MOCK_STRICT=null-content,tool-name makes the server refuse an assistant message with null content,
 // or a tool message without a name, as some proxies do.
 // Prompts for eval/run.mjs: EVAL-WRITE-ANSWER (a write tool call), EVAL-SLOW (the reply comes after 30 s),
-// EVAL-SLOW-TOOL <file> (a bash command that writes the file after 4 s).
+// EVAL-SLOW-TOOL <file> (a bash command that writes the file after 4 s), EVAL-ERROR (HTTP 400).
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -128,6 +128,11 @@ createServer((req, res) => {
 			const { messages: _m, tools: _t, ...params } = body;
 			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, promptLine, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
 			const upstream = mapping()[body.model] ?? body.model; // a real endpoint can report the underlying model here
+			// EVAL-ERROR: the endpoint refuses the request, as it does for a request field that it does not take.
+			if (/EVAL-ERROR/.test(lastUser)) {
+				res.writeHead(400, { "content-type": "application/json" });
+				return res.end(JSON.stringify({ error: { message: "EVAL-ERROR refused by the mock", type: "invalid_request_error" } }));
+			}
 			const reply = script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, upstream });
 			// EVAL-SLOW: the reply comes after 30 s, so that the evaluation runner reaches its time limit.
 			if (/EVAL-SLOW(?!-)/.test(lastUser)) {
