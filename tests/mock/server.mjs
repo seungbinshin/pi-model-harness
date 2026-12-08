@@ -10,8 +10,8 @@
 //   slow-models      optional flag file: 5 s delay on /v1/models
 //   requests.jsonl   one line for each chat request      models.jsonl   one line for each model list request
 // MOCK_REJECT=field1,field2 makes the server refuse requests that have one of these fields (for the probe tests).
-// MOCK_STRICT=null-content,tool-name makes the server refuse an assistant message with null content,
-// or a tool message without a name, as some proxies do.
+// MOCK_STRICT=null-content,tool-name,needs-reasoning makes the server refuse an assistant message with null content,
+// a tool message without a name, or an assistant message without "reasoning_content", as some proxies and servers do.
 // Prompts for eval/run.mjs: EVAL-WRITE-ANSWER (a write tool call), EVAL-SLOW (the reply comes after 30 s),
 // EVAL-SLOW-TOOL <file> (a bash command that writes the file after 4 s), EVAL-ERROR (HTTP 400).
 import { createServer } from "node:http";
@@ -25,6 +25,12 @@ const LOG = join(state, "requests.jsonl");
 const port = Number(process.env.MOCK_PORT || 0);
 const rejected = (process.env.MOCK_REJECT ?? "").split(",").filter(Boolean);
 const strict = (process.env.MOCK_STRICT ?? "").split(",").filter(Boolean);
+// The rules of MOCK_STRICT, in the order in which they are checked: a message that breaks the rule, and the error text.
+const STRICT_RULES = [
+	["null-content", (m) => m.role === "assistant" && m.content === null, "messages: assistant content must be a string"],
+	["tool-name", (m) => m.role === "tool" && !m.name, "messages: a tool message needs the field name"],
+	["needs-reasoning", (m) => m.role === "assistant" && typeof m.reasoning_content !== "string", "messages: an assistant message needs the field reasoning_content"],
+];
 const mapping = () => JSON.parse(readFileSync(join(state, "mapping.json"), "utf8"));
 const optional = (name) => (existsSync(join(state, name)) ? JSON.parse(readFileSync(join(state, name), "utf8")) : {});
 const limits = () => optional("limits.json");
@@ -107,11 +113,7 @@ createServer((req, res) => {
 				return res.end(JSON.stringify({ error: { message: `This model's maximum context length is ${limit} tokens. However, you requested ${wanted + 12} tokens (12 in the messages, ${wanted} in the completion).`, type: "BadRequestError", code: 400 } }));
 			}
 			const msgs = body.messages ?? [];
-			const broken = strict.includes("null-content") && msgs.some((m) => m.role === "assistant" && m.content === null)
-				? "messages: assistant content must be a string"
-				: strict.includes("tool-name") && msgs.some((m) => m.role === "tool" && !m.name)
-					? "messages: a tool message needs the field name"
-					: undefined;
+			const broken = STRICT_RULES.find(([mode, breaks]) => strict.includes(mode) && msgs.some(breaks))?.[2];
 			if (broken) {
 				res.writeHead(400, { "content-type": "application/json" });
 				return res.end(JSON.stringify({ error: { message: broken, type: "invalid_request_error" } }));

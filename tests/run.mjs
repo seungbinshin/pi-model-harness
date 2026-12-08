@@ -934,6 +934,8 @@ test("P1", () => {
 		section(report, "small-latest").includes("reasoning field: none"),
 		report.includes("medium-latest: same model as llm-latest. Not probed."),
 		JSON.stringify(suggestion(report)) === "{}",
+		big.includes("| reasoning pass-back | accepted with and without reasoning_content |"),
+		report.split("\n## ").at(-1).startsWith("Checks to do by hand\n"), // the last section
 	];
 	check("P1", "probe reports model names, profiles, reply fields and tool call behavior of the endpoint", run.status === 0 && want.every(Boolean) && !report.includes("mock-key") && !report.includes("127.0.0.1"),
 		`exit=${run.status} facts=${want.map((ok) => (ok ? "1" : "0")).join("")} keyInReport=${report.includes("mock-key")} urlInReport=${report.includes("127.0.0.1")} ${run.stderr.trim().split("\n")[0] ?? ""}`);
@@ -978,6 +980,53 @@ test("P3", async () => {
 	const out = join(temp, "facts-none.md");
 	const run = probe(["--base-url", `http://127.0.0.1:${await closedPort()}/v1`, "--out", out, "--timeout", "2000"]);
 	check("P3", "probe of an endpoint that does not answer ends with an error status and names the cause", run.status === 1 && /model list request failed/.test(run.stderr + run.stdout), `exit=${run.status} ${(run.stderr || run.stdout).trim().split("\n").pop()}`);
+});
+
+test("P4", async () => {
+	// A mock endpoint that refuses an assistant message without reasoning_content, as some servers of reasoning models do.
+	const state = join(temp, "mock-needs-reasoning");
+	mkdirSync(state, { recursive: true });
+	writeFileSync(join(state, "mapping.json"), JSON.stringify({ "big-latest": "moonshotai/Kimi-K3.1-Pro" }));
+	const strictMock = await startMock({ stateDir: state, env: { MOCK_REJECT: "", MOCK_STRICT: "needs-reasoning" } });
+	let report = "";
+	let run;
+	try {
+		const out = join(temp, "facts-needs-reasoning.md");
+		run = probe(["--config", join(temp, "none", "config.json"), "--base-url", strictMock.url, "--models", "big-latest", "--no-limit-check", "--out", out]);
+		report = existsSync(out) ? readFileSync(out, "utf8") : "";
+	} finally {
+		strictMock.stop();
+	}
+	const row = section(report, "big-latest").split("\n").find((line) => line.startsWith("| reasoning pass-back |"));
+	const got = suggestion(report);
+	check("P4", "probe finds a model that needs reasoning_content on assistant messages, and suggests the compat flag",
+		run?.status === 0 && row === "| reasoning pass-back | needs reasoning_content |" && got?.compat?.requiresReasoningContentOnAssistantMessages === true,
+		`exit=${run?.status} row=${JSON.stringify(row ?? null)} suggestion=${JSON.stringify(got)}`);
+});
+
+// The environment check: scripts/doctor.mjs prints one line for each thing that the in-house setup needs.
+// PI_CODING_AGENT_DIR names a directory that is not there: the checks find the agent directory only through --agent-dir.
+const doctor = (args) => spawnSync(process.execPath, [join(root, "scripts", "doctor.mjs"), ...args], { cwd: work, encoding: "utf8", env: { ...envFor(agentDir), PI_CODING_AGENT_DIR: join(temp, "no-agent-dir") }, timeout: TIMEOUT });
+/** The line of one check: "ok", "FAIL" or "skip", the name, the detail. "" when there is no such line. */
+const doctorLine = (output, name) => output.split(/\r?\n/).find((line) => /^(ok|FAIL|skip) +/.test(line) && line.replace(/^\S+ +/, "").startsWith(`${name} `)) ?? "";
+
+test("D1", () => {
+	const run = doctor(["--agent-dir", agentDir]);
+	const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+	const required = ["Node.js", "pi", "bash", "config.json", "profiles", "endpoint"];
+	const notOk = required.filter((name) => !doctorLine(run.stdout ?? "", name).startsWith("ok "));
+	check("D1", "environment check prints ok for each required item of a correct setup, and no API key or endpoint address",
+		run.status === 0 && notOk.length === 0 && !output.includes("mock-key") && !output.includes("127.0.0.1"),
+		`exit=${run.status} notOk=${JSON.stringify(notOk.map((name) => doctorLine(run.stdout ?? "", name) || name))} keyPrinted=${output.includes("mock-key")} addressPrinted=${output.includes("127.0.0.1")} ${(run.stderr ?? "").trim().split("\n")[0]}`);
+});
+
+test("D2", () => {
+	const dir = makeAgent("agent-doctor-wrong-type", { config: { ...baseConfig, models: { "big-latest": 5 } } });
+	const run = doctor(["--agent-dir", dir]);
+	const output = run.stdout ?? "";
+	check("D2", "environment check of a config.json with an error ends with status 1 and names the field",
+		run.status === 1 && doctorLine(output, "config.json").startsWith("FAIL") && output.includes('"models.big-latest"'),
+		`exit=${run.status} configLine=${JSON.stringify(doctorLine(output, "config.json"))} namesField=${output.includes('"models.big-latest"')} ${(run.stderr ?? "").trim().split("\n")[0]}`);
 });
 
 let mock;

@@ -18,7 +18,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { looksLikeToolCall } from "../extensions/model-harness/guards.ts";
 import { checkAliases, checkConfig, decodeText, loadProfiles, matchProfile, normalizeModelName } from "../extensions/model-harness/profile.ts";
+import { envRef } from "../extensions/model-harness/resolve.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -40,7 +42,6 @@ const readJson = (path) => {
 };
 const rawConfig = readJson(configPath);
 const config = rawConfig !== undefined && checkConfig(rawConfig).errors.length === 0 ? rawConfig : {};
-const envRef = (value) => (/^\$\{?\w+\}?$/.test(value) ? (process.env[value.replace(/[${}]/g, "")] ?? "") : value);
 const baseUrl = (option("--base-url") ?? config.baseUrl ?? "").replace(/\/$/, "");
 if (!baseUrl) {
 	console.error(`No endpoint. Write ${configPath} or give --base-url <url>. See --help.`);
@@ -79,7 +80,6 @@ const short = (text) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 
 const why = (r) => (r.status === 0 ? r.error : `HTTP ${r.status}: ${short(r.json?.error?.message ?? r.json?.message ?? r.json?.detail ?? r.text)}`);
 const cell = (text) => String(text).replace(/\|/g, "\\|");
 const plural = (n) => `${n} tool call${n === 1 ? "" : "s"}`;
-const LOOKS_LIKE_TOOL_CALL = /<tool_call>|<function=|<invoke |"arguments"\s*:\s*\{/;
 const LIMIT_FIELDS = ["max_model_len", "context_length", "context_window"];
 const OK = "Reply with the word OK.";
 const user = (text) => [{ role: "user", content: text }];
@@ -180,6 +180,13 @@ async function probeModel(id) {
 		notes.push(`${id}: "chat_template_kwargs" is rejected: a profile with "thinkingFormat": "qwen-chat-template" cannot set the thinking mode on this endpoint.`);
 	}
 
+	// The message shape that each tool loop of pi sends: an assistant message with a tool call, then the tool result.
+	const roundTrip = (content, withName, assistantExtra = {}) => [
+		...user("PROBE-ROUNDTRIP What time is it? Use the tool."),
+		{ role: "assistant", content, ...assistantExtra, tool_calls: [{ id: "call_probe_1", type: "function", function: { name: "get_time", arguments: "{}" } }] },
+		{ role: "tool", tool_call_id: "call_probe_1", ...(withName ? { name: "get_time" } : {}), content: "12:00" },
+	];
+	let form; // [content, withName] of the round trip that the endpoint accepted
 	const one = await call(CHAT, { ...base, messages: user("PROBE-TOOL Call the tool get_time now. Do not answer with text."), tools: [TOOLS[0]] });
 	if (!one.ok) {
 		rows.push(["tool call", `failed (${why(one)})`]);
@@ -187,7 +194,7 @@ async function probeModel(id) {
 	} else {
 		const reply = one.json?.choices?.[0]?.message ?? {};
 		if ((reply.tool_calls?.length ?? 0) > 0) rows.push(["tool call", "structured tool call"]);
-		else if (LOOKS_LIKE_TOOL_CALL.test(String(reply.content ?? ""))) {
+		else if (looksLikeToolCall(String(reply.content ?? ""))) {
 			rows.push(["tool call", "tool call as plain text; no structured tool call"]);
 			notes.push(`${id}: the tool call arrives as plain text. Set "repair.toolCallAsText" in the profile, and ask the endpoint owner for a tool call parser.`);
 		} else rows.push(["tool call", "no tool call; the reply is text"]);
@@ -199,17 +206,12 @@ async function probeModel(id) {
 		rows.push(["parallel_tool_calls: false", single.ok ? `accepted; ${plural(single.json?.choices?.[0]?.message?.tool_calls?.length ?? 0)} in one reply` : `rejected (${why(single)})`]);
 		if (!single.ok) drop.push("parallel_tool_calls");
 
-		// The message shape that each tool loop of pi sends: an assistant message with a tool call, then the tool result.
-		const roundTrip = (content, withName) => [
-			...user("PROBE-ROUNDTRIP What time is it? Use the tool."),
-			{ role: "assistant", content, tool_calls: [{ id: "call_probe_1", type: "function", function: { name: "get_time", arguments: "{}" } }] },
-			{ role: "tool", tool_call_id: "call_probe_1", ...(withName ? { name: "get_time" } : {}), content: "12:00" },
-		];
 		let last;
 		let passed;
 		for (const [content, withName] of [[null, false], ["", false], [null, true], ["", true]]) {
 			last = await call(CHAT, { ...base, messages: roundTrip(content, withName), tools: [TOOLS[0]] });
 			if (last.ok) {
+				form = [content, withName];
 				passed = [content === "" ? '"" as the assistant content' : undefined, withName ? "a name on the tool result" : undefined].filter(Boolean);
 				if (content === "") compat.requiresNonNullAssistantContent = true;
 				if (withName) compat.requiresToolResultName = true;
@@ -218,6 +220,21 @@ async function probeModel(id) {
 		}
 		rows.push(["tool result round trip", passed ? (passed.length ? `ok with ${passed.join(" and ")}` : "ok") : `failed (${why(last)})`]);
 	}
+
+	// pi sends an assistant message back with "reasoning_content" when the reply had it, or when the compat flag
+	// requiresReasoningContentOnAssistantMessages is set. Some servers need the field, and some refuse it.
+	// The same round trip two times: with the field and without it. Without an accepted form: "" as the content and a name on the tool result.
+	const [formContent, formName] = form ?? ["", true];
+	const withReasoning = await call(CHAT, { ...base, messages: roundTrip(formContent, formName, { reasoning_content: "(probe)" }), tools: [TOOLS[0]] });
+	const withoutReasoning = await call(CHAT, { ...base, messages: roundTrip(formContent, formName), tools: [TOOLS[0]] });
+	if (withReasoning.ok && withoutReasoning.ok) rows.push(["reasoning pass-back", "accepted with and without reasoning_content"]);
+	else if (withReasoning.ok) {
+		rows.push(["reasoning pass-back", "needs reasoning_content"]);
+		compat.requiresReasoningContentOnAssistantMessages = true;
+	} else if (withoutReasoning.ok) {
+		rows.push(["reasoning pass-back", "rejects reasoning_content"]);
+		notes.push(`${id}: an assistant message with "reasoning_content" is rejected. pi sends this field back when a reply of the model had it (see "reasoning field" in the row "basic request"), and when "requiresReasoningContentOnAssistantMessages" is set. Then the next request fails.`);
+	} else rows.push(["reasoning pass-back", `failed (${why(withReasoning)})`]);
 
 	const limitField = maxTokens ? "max_tokens" : maxCompletionTokens ? "max_completion_tokens" : undefined;
 	if (limitCheck && limitField) {
@@ -318,6 +335,16 @@ const lines = [
 	"## Notes",
 	"",
 	...(notes.length > 0 ? notes.map((note) => `- ${note}`) : ["- None."]),
+	"",
+	"## Checks to do by hand",
+	"",
+	"The probe cannot find these facts. Find them by hand, and keep them with this report.",
+	"",
+	"- The API kind of the proxy (chat completions or responses), and its upstream address.",
+	"- The limits for each model that the endpoint does not report: tokens for each request, requests for each minute, requests at the same time.",
+	"- The serving settings of each locally served model: engine and version, tool call parser, multi-token prediction.",
+	'- The purpose of each served id that has no profile, and of each id whose name ends in "-batch".',
+	"- Python 3.12 or later, and a package index that the HexaHarness launcher can use.",
 	"",
 ];
 writeFileSync(outPath, lines.join("\n"));

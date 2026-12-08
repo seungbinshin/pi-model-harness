@@ -14,6 +14,14 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 
 이 확장은 순정 pi 위에서 동작한다. pi를 포크하지 않는다. npm 의존성이 없다.
 
+문서:
+
+- [docs/subagents.md](docs/subagents.md): 서브에이전트. pi의 `subagent` 예제, 에이전트 정의, 역할 표시
+- [docs/hexaharness.md](docs/hexaharness.md): HexaHarness 연결. 폐쇄망의 첫 실행, 모듈을 빼는 순서, 작업 한도
+- [docs/evaluation.md](docs/evaluation.md): 프로필 평가 절차
+- [docs/profile-decisions.md](docs/profile-decisions.md): 채택한 프로필 값의 기록
+- [CHANGELOG.md](CHANGELOG.md): 변경 기록
+
 ## 목차
 
 1. [하는 일](#하는-일)
@@ -48,6 +56,7 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 | `parallel_execute` | 병렬 도구 호출이 불안정한 모델용 도구. 도구 호출 1개로 여러 호출을 동시에 실행한다 |
 | 설정 점검 | `config.json`, `aliases.json`, 프로필 파일, 프롬프트 파일의 오류를 시작할 때 찾아서 보여준다 |
 | 엔드포인트 조사 | 스크립트가 엔드포인트의 사실을 조사하고 `config.json` 값을 제안한다 |
+| 환경 점검 | `npm run doctor`가 사내 설정에 필요한 항목을 한 줄씩 점검한다: Node.js, pi, bash, 설정 파일, 프로필, 엔드포인트, Python |
 | 프로필 평가 | 과제 묶음을 프로필 변형별로 실행하고, 기준선과 비교해서 채택 여부를 판정한다 |
 
 ## 요구 사항
@@ -55,7 +64,7 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 - Node.js 22.19 이상
 - pi 1.8.0. 이 버전에서 검증했다. 더 낮은 버전은 검증하지 않았다.
 - OpenAI 호환 chat completions 엔드포인트
-- 선택: HexaHarness 1.1.0과 Python 3.12 이상
+- 선택: HexaHarness 1.1.0과 Python 3.12 이상. 폐쇄망에서는 패키지 색인 미러도 필요하다([docs/hexaharness.md](docs/hexaharness.md)).
 - Windows: Git for Windows. pi가 `bash` 도구에 Git Bash를 쓴다.
 
 이 패키지는 설치할 때 npm 레지스트리에서 받는 것이 없다.
@@ -66,24 +75,52 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 
 명령은 bash 기준이다. Windows PowerShell의 명령은 [Windows에서](#windows에서)에 있다.
 
-### 1단계. pi 설치
+### 1단계. 환경 점검
+
+저장소를 받고 환경 점검을 실행한다. 이후 명령은 이 저장소 폴더에서 실행한다.
+
+```bash
+git clone https://github.com/seungbinshin/pi-model-harness.git
+cd pi-model-harness
+npm run doctor
+```
+
+사내 설정에 필요한 항목마다 한 줄을 출력한다. 한 줄에는 결과(`ok`, `FAIL`, `skip`), 항목 이름, 설명 1개가 있다.
+
+| 항목 | 필수 | 확인하는 것 |
+|---|---|---|
+| `Node.js` | 예 | 22.19.0 이상이다 |
+| `pi` | 예 | pi 패키지를 찾고 `pi --version`이 실행된다. 설명에 버전과 pi를 시작하는 방법이 나온다 |
+| `bash` | 예 | bash를 찾고 `bash --version`이 실행된다. Windows에서는 Git Bash를 찾는다 |
+| `config.json` | 예 | 파일이 있고 오류가 없다. 오류와 경고를 한 줄씩 보여준다 |
+| `aliases.json` | 아니오 | 파일에 오류가 없다. 파일이 없으면 `skip`이다 |
+| `profiles` | 예 | 번들 프로필과 사용자 프로필에 문제가 없다 |
+| `endpoint` | 예 | 모델 목록 요청이 성공한다. 설명에 서빙 id의 수나 실패 원인이 나온다 |
+| `Python` | 아니오 | `python3` 또는 `python`이 3.12 이상이다. HexaHarness만 Python을 쓴다 |
+
+필수 항목이 `FAIL`이면 종료 코드는 1이다. 처음에는 `pi`, `config.json`, `endpoint`가 `FAIL`이거나 `skip`일 수 있다. 다음 단계들이 이것을 준비한다. 4단계가 끝나면 다시 실행한다.
+
+이 스크립트는 파일을 바꾸지 않는다. 엔드포인트에는 모델 목록 요청 1개만 보낸다. API 키와 엔드포인트 주소는 출력하지 않는다.
+
+| 옵션 | 내용 |
+|---|---|
+| `--agent-dir <폴더>` | pi 에이전트 폴더. 기본값은 `PI_CODING_AGENT_DIR`, 없으면 `~/.pi/agent` |
+| `--shell <경로>` | bash 프로그램. Windows에서 Git Bash를 찾지 못할 때 준다 |
+| `--no-endpoint` | 모델 목록 요청을 보내지 않는다 |
+
+npm으로 실행할 때는 옵션을 `--` 뒤에 준다: `npm run doctor -- --no-endpoint`.
+
+### 2단계. pi와 패키지 설치
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent@1.8.0
 pi --version        # 1.8.0
+pi install .        # 이 저장소를 로컬 경로로 설치한다
+pi list             # 설치한 패키지와 경로가 나온다
 ```
 
 `@1.8.0`은 검사에 쓴 버전이다. 더 새 버전을 쓰려면 먼저 3단계의 `npm test`를 실행한다. 통과하면 그 버전을 쓴다.
-
-### 2단계. 패키지 설치
-
-저장소를 받은 다음 로컬 경로로 설치한다. 이 방법은 스크립트와 테스트를 같은 폴더에서 실행할 수 있다.
-
-```bash
-git clone https://github.com/seungbinshin/pi-model-harness.git
-pi install ./pi-model-harness
-pi list             # 설치한 패키지와 경로가 나온다
-```
+로컬 경로로 설치하면 스크립트와 테스트를 같은 폴더에서 실행할 수 있다.
 
 pi가 직접 받게 할 수도 있다. 이때 pi는 `~/.pi/agent/git/github.com/seungbinshin/pi-model-harness`에 저장소를 받는다. 경로는 `pi list`로 확인한다.
 
@@ -93,23 +130,28 @@ pi install git:github.com/seungbinshin/pi-model-harness
 
 갱신: 로컬 설치는 저장소에서 `git pull`을 실행한다. git 설치는 `pi update --extensions`를 실행한다.
 
+폐쇄망에서는 pi를 `PI_OFFLINE=1` 또는 `--offline`으로 실행한다. pi의 `docs/environment-variables.md`에 따르면 이 설정은 pi가 시작할 때 `pi.dev`로 보내는 자동 요청을 끈다: 최신 버전 확인과 모델 카탈로그 갱신. 설정한 모델 엔드포인트로 보내는 요청은 그대로 보낸다. 이 저장소의 검사와 평가 실행기도 pi를 `PI_OFFLINE=1`로 실행한다.
+
+```bash
+export PI_OFFLINE=1
+```
+
 ### 3단계. 설치 확인 (엔드포인트 없이)
 
 테스트는 모의 엔드포인트를 로컬에 띄운다. 실제 모델을 호출하지 않는다.
 
 ```bash
-cd pi-model-harness
 npm test
 ```
 
 기대 결과:
 
 ```
-# pass 93
+# pass 95
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-53 passed, 0 failed, 1 skipped
+56 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -142,20 +184,44 @@ cp examples/config.example.json ~/.pi/agent/model-harness/config.json
 export INTERNAL_LLM_API_KEY=<키>
 ```
 
+설정 파일을 쓴 다음 환경 점검을 다시 실행한다. 필수 항목이 모두 `ok`여야 한다.
+
+```bash
+npm run doctor
+```
+
+아래는 모의 엔드포인트와 `config.json`만 있는 에이전트 폴더로 실행한 출력이다. 경로는 줄였다. 버전과 서빙 id의 수는 환경마다 다르다.
+
+```
+ok    Node.js       22.23.5
+ok    pi            1.8.0 (node <pi 패키지>/dist/bundle/cli.js)
+ok    bash          bash: GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)
+ok    config.json   <pi 에이전트 폴더>/model-harness/config.json
+skip  aliases.json  no file. It is necessary only for a served id whose model name the endpoint does not give.
+ok    profiles      8 profiles: the bundled profiles
+ok    endpoint      the model list has 12 served ids
+ok    Python        Python 3.13.18 (python3). Only HexaHarness needs Python.
+
+All required checks passed.
+```
+
+`FAIL` 줄의 설명이 원인과 조치를 말한다. `config.json`의 오류와 경고는 그 줄 아래에 한 줄씩 나온다.
+
 ### 5단계. 엔드포인트 조사
 
 ```bash
 node scripts/probe-endpoint.mjs
 ```
 
-모델마다 짧은 테스트 요청을 약 15개 보낸다. 결과는 현재 폴더의 `endpoint-facts.md`에 쓴다.
+모델마다 짧은 테스트 요청을 약 17개 보낸다. 결과는 현재 폴더의 `endpoint-facts.md`에 쓴다.
 보고서에는 API 키가 없다. 엔드포인트 주소는 `--show-url`을 줄 때만 쓴다.
 
-보고서에서 세 곳을 본다.
+보고서에서 네 곳을 본다.
 
 1. **Served models 표**: 서빙 id마다 엔드포인트가 알려주는 이름, 컨텍스트 한계, 맞는 프로필이 나온다.
 2. **Suggested config.json values**: 이 JSON을 `config.json`에 합친다. `{}`이면 바꿀 것이 없다.
 3. **Notes**: `aliases.json`에 넣을 id와 프로필에서 고칠 값이 나온다.
+4. **Checks to do by hand**: 스크립트가 찾을 수 없는 사실이다. 엔드포인트 담당자에게 확인하고 보고서와 함께 보관한다: 프록시의 API 종류(chat completions 또는 responses)와 상위 주소, 엔드포인트가 알려주지 않는 모델별 한도(요청당 토큰, 분당 요청, 동시 요청), 직접 서빙하는 모델의 서빙 설정(엔진과 버전, tool call parser, multi-token prediction), 프로필이 없는 id와 이름이 `-batch`로 끝나는 id의 용도, HexaHarness launcher가 쓸 Python 3.12 이상과 패키지 색인.
 
 엔드포인트가 모델 이름을 알려주지 않는 id는 `aliases.json`에 쓴다.
 
@@ -205,7 +271,7 @@ served models:
 
 모델 전환: pi 안에서 `/model`로 다른 모델을 고른다. `/harness`를 다시 실행한다. 프로필이 바뀌어야 한다.
 
-서브에이전트: pi에 들어 있는 `subagent` 예제 확장을 사용한다. pi 패키지에서 복사한다.
+서브에이전트: pi에 들어 있는 `subagent` 예제 확장을 사용한다. pi 패키지에서 복사한다. 자세한 내용은 [docs/subagents.md](docs/subagents.md)에 있다.
 
 ```bash
 PI_PKG="$(npm root -g)/@earendil-works/pi-coding-agent"
@@ -243,12 +309,15 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `54 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
+기대 결과: `57 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
+
+폐쇄망에서는 HexaHarness의 첫 실행에 Python 3.12 이상과 패키지 색인 미러가 필요하다. 실제 모델로만 할 수 있는 확인도 1개 있다: `change` 작업 1개를 `complete`까지 끝낸다. 자세한 내용은 [docs/hexaharness.md](docs/hexaharness.md)에 있다.
 
 ### 9단계. 결과 기록
 
 프로필 값은 시작값이다. 사내에서 측정하고 고친다. 측정 방법은 [프로필 평가](#프로필-평가)에 있다. 아래 자료가 있으면 원인을 찾을 수 있다.
 
+- `npm run doctor` 출력: 환경의 사실. API 키와 엔드포인트 주소가 없다.
 - `endpoint-facts.md`: 엔드포인트의 사실. API 키와 주소가 없다.
 - `/harness` 출력: 해석 결과와 설정 문제.
 - `harness.log`: 모델 id, 프로필 id, 횟수만 있다. 프롬프트, 코드, 도구 출력은 없다.
@@ -261,8 +330,15 @@ HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaha
 Git Bash에서는 위 절차의 bash 명령을 그대로 쓴다. PowerShell에서는 아래 명령을 쓴다.
 
 ```powershell
-# 3단계: 설치 확인
+# 1단계: 환경 점검
+git clone https://github.com/seungbinshin/pi-model-harness.git
 cd pi-model-harness
+npm run doctor
+
+# 2단계: 폐쇄망에서 pi를 실행할 때
+$env:PI_OFFLINE = "1"                        # 이 창에서만 유효하다
+
+# 3단계: 설치 확인
 npm test
 
 # 4단계: 설정 파일
@@ -295,7 +371,8 @@ Windows에서 알아둘 것:
 - 설정 폴더는 `%USERPROFILE%\.pi\agent\model-harness`다.
 - 메모장이나 PowerShell로 만든 JSON 파일은 BOM이 붙거나 UTF-16일 수 있다. 확장과 조사 스크립트는 이런 파일을 읽는다.
 - 프롬프트 파일(`.md`)도 BOM과 UTF-16을 읽는다. CRLF 줄 끝은 LF로 바꾼다. 그래서 git이 CRLF로 받은 파일도 같은 프롬프트가 된다.
-- 검사 실행기가 pi 패키지를 찾지 못하면 `PI_PACKAGE_DIR`을 준다: `$env:PI_PACKAGE_DIR = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"`.
+- 검사 실행기나 환경 점검이 pi 패키지를 찾지 못하면 `PI_PACKAGE_DIR`을 준다: `$env:PI_PACKAGE_DIR = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"`.
+- 환경 점검의 `bash` 줄은 pi와 같은 순서로 Git Bash를 찾는다. 다른 곳에 있으면 경로를 준다: `npm run doctor -- --shell "<bash.exe 경로>"`.
 - 검사 `T3d`, `T4a`, `T4b`, `T4c`, `T4d`, `T4f`, `T4g`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
 - 검사 `E1`, `E2`, `E3`과 평가 실행기는 과제의 `.sh` 파일을 Git Bash로 실행한다. `.gitattributes`가 `.sh` 파일을 LF 줄 끝으로 받게 한다.
 - `T6`은 `HEXA_SKILL_DIR`을 줄 때만 실행된다. bash에 `python3` 명령이 없으면 주지 않는다.
@@ -552,22 +629,20 @@ grep -c '"event":"repair_' ~/.pi/agent/model-harness/harness.log
 pi의 `subagent` 예제 확장은 서브에이전트를 별도 pi 프로세스로 실행한다. 이 확장은 그 프로세스에서도 로드된다. 그래서 따로 연결할 것이 없다.
 
 - 프로세스마다 자기 모델의 프로필을 적용한다. 예: 메인이 `big-latest`, 서브에이전트가 `vision-latest`.
-- 역할은 환경 변수 `MODEL_HARNESS_DEPTH`로 구분한다. 메인 프로세스가 자식 프로세스에 넘겨준다.
-- 서브에이전트에는 `subagent` 도구를 주지 않는다. 위임은 한 단계만 한다.
-- 서브에이전트에는 `hideSkillsInSubagents`의 스킬이 보이지 않는다. 작업 절차는 메인 세션이 가진다.
-- 서브에이전트에는 프로필의 `subagentPrompt`가 추가된다.
-- 에이전트 정의(`agents/*.md`)의 `tools:`가 도구를 제한하면 프로필은 도구를 추가하지 않는다.
+- 역할은 환경 변수 `MODEL_HARNESS_DEPTH`로 구분한다. 위임은 한 단계만 한다.
+- 프로필은 에이전트 정의의 도구 목록을 넓히지 않는다. HexaHarness 스킬은 서브에이전트에게 보이지 않는다.
+
+설치, 에이전트 정의, 역할 표시, 지원하지 않는 패키지는 [docs/subagents.md](docs/subagents.md)에 있다.
 
 ## HexaHarness 연결
 
 [HexaHarness](https://github.com/seungbinshin/hexaharness)는 작업 절차를 관리하는 스킬이다. 1.1.0부터 환경 변수 `HEXAHARNESS_PROFILE`로 절차의 양을 정한다.
 
 - 설치: `pi install git:github.com/seungbinshin/hexaharness`. Python 3.12 이상이 필요하다.
-- 프로필의 `env.HEXAHARNESS_PROFILE` 값이 pi 프로세스의 환경에 들어간다. 그 프로세스의 도구(예: bash)가 값을 받는다.
-- 모델이 바뀌면 값도 바뀐다. 서브에이전트 프로세스는 자기 모델의 값을 받는다.
-- 값: `guided`(기본. 계획, 수정, 검증, 리뷰), `lean`, 또는 모듈 목록(예: `verify,review`). 의미는 HexaHarness의 `docs/model-calibration.md`에 있다.
+- 프로필의 `env.HEXAHARNESS_PROFILE` 값이 pi 프로세스의 환경에 들어간다. 모델이 바뀌면 값도 바뀐다. 서브에이전트 프로세스는 자기 모델의 값을 받는다.
+- 값: `guided`(기본. 계획, 수정, 검증, 리뷰), `lean`, 또는 모듈 목록(예: `verify,review`). 번들 프로필은 모두 `guided`다.
 
-번들 프로필은 모두 `guided`다. 사내 평가에서 절차 없이도 안정적인 모델은 사용자 프로필에서 값을 줄인다.
+폐쇄망의 첫 실행, 모듈을 빼는 순서, 작업 한도와 턴 예산, 실제 모델로 하는 확인은 [docs/hexaharness.md](docs/hexaharness.md)에 있다.
 
 ## 엔드포인트 조사 스크립트
 
@@ -601,10 +676,12 @@ node scripts/probe-endpoint.mjs [옵션]
 | 도구 호출 | 구조화된 호출인지, 글로 오는지. 글로 오면 `repair.toolCallAsText`가 필요하다 |
 | 병렬 도구 호출 | 응답 1개에 도구 호출이 몇 개 오는지 |
 | 도구 결과 왕복 | `compat.requiresNonNullAssistantContent`, `compat.requiresToolResultName` |
+| reasoning 전달: 같은 왕복을 assistant 메시지에 `reasoning_content`가 있을 때와 없을 때 보낸다 | 있을 때만 받으면 `compat.requiresReasoningContentOnAssistantMessages`. 없을 때만 받으면 Notes에 그 모델이 나온다 |
 | 매우 큰 출력 한도 | 오류 메시지의 컨텍스트 한계 → `models.<id>.contextWindow` |
 
 같은 모델을 가리키는 서빙 id는 1개만 조사한다. 제안 값은 나머지 id에도 쓴다.
 엔드포인트가 응답하지 않으면 종료 코드 1로 끝나고 보고서를 쓰지 않는다.
+보고서의 마지막 절 `Checks to do by hand`는 스크립트가 찾을 수 없어서 손으로 확인할 항목이다([5단계](#5단계-엔드포인트-조사)).
 
 ## 프로필 평가
 
@@ -627,7 +704,7 @@ node eval/report.mjs eval/results                                # 표와 채택
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 93개 + 통합 검사 54개
+npm test                    # 단위 테스트 95개 + 통합 검사 57개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -686,7 +763,9 @@ npm run lint                # 구문 검사
 | T24b | `/harness`가 설정한 평가용 환경 변수를 보여줌. `MODEL_HARNESS_BASELINE`이 `MODEL_HARNESS_PROFILES_DIR`보다 우선 |
 | E1, E2 | 평가 실행기가 모든 실행을 기록하고 보고서의 모든 열에 값이 있음. 변형 폴더가 적용되고 보고서가 기준선과 비교해서 판정함 |
 | E3 | 제한 시간을 넘은 pi 실행, 실패한 `setup.sh`, 엔드포인트가 거부한 모델 요청을 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 다시 실행하면 과제의 이전 기록을 바꿈. 과제 폴더 경로에 공백이 있음 |
-| P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
+| P1, P2, P3 | 조사 스크립트: 보고서 내용(reasoning 전달 행과 마지막 절 `Checks to do by hand` 포함), 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
+| P4 | 조사 스크립트: assistant 메시지에 `reasoning_content`가 없으면 거부하는 엔드포인트에서 `needs reasoning_content`를 보고하고 `compat.requiresReasoningContentOnAssistantMessages`를 제안함 |
+| D1, D2 | 환경 점검: 올바른 설정에서 필수 항목이 모두 `ok`이고 API 키와 엔드포인트 주소를 출력하지 않음. 오류가 있는 `config.json`이면 종료 코드 1이고 필드 이름을 출력함 |
 
 `tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 46개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
@@ -699,8 +778,8 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 93개 통과 |
-| 통합 검사 | 54개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 53개 통과, `T6` 건너뜀 |
+| 단위 테스트 | 95개 통과 |
+| 통합 검사 | 57개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 56개 통과, `T6` 건너뜀 |
 | 변이 검사 | 46개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
@@ -742,6 +821,7 @@ npm run lint                # 구문 검사
 | 모델이 도구를 쓰지 않고 `<tool_call>` 같은 글을 낸다 | 서버가 도구 호출을 구조화하지 않는다 | 프로필의 `repair.toolCallAsText`를 켠다. 서버의 tool call parser 설정을 요청한다 |
 | `problems`에 `model list request failed (fetch failed: ...)`가 있다 | 네트워크 또는 TLS 문제 | 괄호 안의 코드를 본다. 사설 인증서는 `NODE_EXTRA_CA_CERTS`로 지정한다. 주소와 프록시 환경 변수를 확인한다 |
 | `problems`에 `model list request failed (HTTP 401)`이 있다 | 키가 없거나 틀렸다 | `apiKey`와 환경 변수를 확인한다 |
+| `npm run doctor`의 `endpoint` 줄에 `aborted due to timeout`이 있다 | 모델 목록 요청이 `discoveryTimeoutMs`(기본값 3000) 안에 끝나지 않는다. 확장도 시작할 때마다 이 시간만 기다리고 `aliases.json`으로 계속한다 | 엔드포인트 상태를 확인한다. 느린 것이 정상이면 `config.json`의 `discoveryTimeoutMs`를 늘린다 |
 | 프로필을 고쳤는데 그대로다 | 프로필은 확장을 로드할 때 읽는다 | pi를 다시 시작하거나 `/reload`를 실행한다 |
 | 서브에이전트가 `subagent` 도구를 쓰지 못한다 | 의도한 동작이다 | 위임은 한 단계만 한다 |
 | 턴 한도 때문에 긴 작업이 끊긴다 | `budget`이 작업에 비해 작다 | 사용자 프로필에서 `budget`을 키우거나 지운다 |
@@ -759,6 +839,7 @@ profiles/*.json                       번들 프로필
 profiles/prompts/*.md                 번들 프로필의 프롬프트
 examples/                             config.json, aliases.json, 에이전트 정의의 예
 scripts/probe-endpoint.mjs            엔드포인트 조사
+scripts/doctor.mjs                    환경 점검 (npm run doctor)
 scripts/lint.mjs                      구문 검사
 scripts/lib/pi-command.mjs            pi 시작 방법: node와 pi 스크립트로 시작한다
 eval/run.mjs                          평가 실행기: 과제 묶음을 프로필 변형으로 실행하고 기록을 쓴다
@@ -767,6 +848,9 @@ eval/lib/                             평가 도구의 부품: bash 찾기, pi �
 eval/tasks/                           예제 평가 과제
 docs/evaluation.md                    평가 절차
 docs/profile-decisions.md             채택한 프로필 값의 기록
+docs/subagents.md                     서브에이전트
+docs/hexaharness.md                   HexaHarness 연결
+CHANGELOG.md                          변경 기록
 tests/unit/                           단위 테스트
 tests/run.mjs                         통합 검사
 tests/lib/                            검사 실행기의 부품: 모의 엔드포인트 시작

@@ -1,0 +1,58 @@
+# 변경 기록
+
+## 0.2.0
+
+### 프로필
+
+- 프로필의 `prompt`와 `subagentPrompt`가 `.md` 파일을 가리킬 수 있다. 상대 경로는 프로필 파일의 폴더 기준이다.
+- 번들 프로필의 프롬프트는 `profiles/prompts/<프로필 id>.md`에 있다.
+- 프롬프트 파일을 읽을 수 없거나 비어 있으면 그 프로필 파일을 쓰지 않는다. 원인은 `problems`에 나온다.
+- 프로필이 없는 모델을 고르면 경고한다. UI가 없으면 메인 프로세스가 stderr에 한 줄을 쓴다.
+
+### 도구
+
+- 확장이 바꾼 도구를 기록하고 되돌린다. `/reload`, `--continue`, `/resume`, 포크, 트리 이동 뒤에 앞 프로필이 바꾼 도구가 남지 않는다.
+- 기록은 세션에도 쓴다(`customType`: `model-harness-tools`). 모델에게 보내지 않는다.
+- 명령줄이 고른 도구는 남는다. 예: `--tools read,parallel_execute`의 `parallel_execute`.
+- 명령줄에 도구 플래그가 있으면 세션의 도구 기록을 쓰지 않는다.
+- 트리를 이동해도 사람이 고른 thinking level이 남는다.
+
+### 모듈
+
+- 확장의 코드를 모듈로 나눴다: `resolve.ts`, `guards.ts`, `apply.ts`, `parallel.ts`. 동작은 같다.
+
+### 평가
+
+- 평가 실행기 `eval/run.mjs`: 과제 묶음을 프로필 변형별로 순정 pi에서 실행한다. 실행마다 수치 기록 1개를 쓴다.
+- 평가 보고서 `eval/report.mjs`: 중앙값 표를 만들고 기준선과 비교해서 채택 여부를 판정한다.
+- 환경 변수 3개: `MODEL_HARNESS_PROFILES_DIR`, `MODEL_HARNESS_BASELINE`, `MODEL_HARNESS_LOG`. `/harness`가 설정한 변수를 보여준다.
+- 모델 요청이 오류로 끝난 실행은 기록과 보고서에 나온다. 이런 실행이 있으면 판정하지 않는다.
+- 같은 날 같은 모델과 변형으로 다시 실행하면 과제의 이전 기록을 바꾼다.
+
+### 환경 점검과 엔드포인트 조사
+
+- 환경 점검 `npm run doctor`: 사내 설정에 필요한 항목마다 한 줄을 출력한다. 필수 항목이 실패하면 종료 코드가 1이다.
+- 조사 보고서에 `reasoning pass-back` 행이 있다. 엔드포인트가 `reasoning_content`를 요구하면 `compat.requiresReasoningContentOnAssistantMessages`를 제안한다.
+- 조사 보고서의 마지막 절 `Checks to do by hand`: 스크립트가 찾을 수 없어서 손으로 확인할 항목.
+
+### 문서
+
+- `docs/evaluation.md`: 평가 절차.
+- `docs/profile-decisions.md`: 채택한 프로필 값의 기록.
+- `docs/subagents.md`: 서브에이전트.
+- `docs/hexaharness.md`: HexaHarness 연결.
+- `CHANGELOG.md`: 이 파일.
+
+## 0.1.1
+
+- 검사가 Windows에서 시작한다. pi를 `node`와 pi 스크립트로 시작하고, 모의 엔드포인트는 빈 포트를 쓴다. 시작에 실패하면 원인을 보여준다.
+- 설정 파일(`config.json`, `aliases.json`, 프로필)에 BOM이 있거나 UTF-16이어도 읽는다. 메모장과 Windows PowerShell이 이런 파일을 쓴다.
+
+## 0.1.0
+
+- 첫 버전.
+- 모델을 고르면 그 모델의 프로필을 적용한다: 프롬프트, 도구, thinking level, 요청 필드, 턴 예산, 응답 복구, 환경 변수.
+- 서빙 id(별칭)를 실제 모델 이름으로 해석하고, 별칭의 대상이 바뀌면 새 프로필을 적용한다.
+- 서브에이전트 프로세스도 자기 모델의 프로필을 적용한다.
+- 엔드포인트의 컨텍스트 한계를 읽고, 엔드포인트가 거부하는 요청 필드를 뺀다.
+- `parallel_execute` 도구, 설정 점검, 엔드포인트 조사 스크립트.
