@@ -8,7 +8,7 @@
 //   PI_TEST_TIMEOUT_MS  time limit of one pi run (default 120000)
 //   KEEP_TEST_DIR=1     keep the temporary directory and print its path
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
@@ -123,8 +123,8 @@ function listModels(dir = agentDir) {
 const print = (model, message, extra = [], dir = agentDir, extraEnv = {}) => pi(["-p", "--no-session", "--model", `internal/${model}`, ...extra, message], dir, extraEnv);
 
 /** One pi process in RPC mode. A missing reply ends the step with an error; the checks do not wait without limit. */
-async function rpc(model, steps, dir = agentDir) {
-	const child = spawn(piCommand.command, [...piCommand.prefix, "--mode", "rpc", "--no-session", ...(model ? ["--model", `internal/${model}`] : [])], { cwd: work, env: envFor(dir), stdio: ["pipe", "pipe", "ignore"] });
+async function rpc(model, steps, dir = agentDir, extraEnv = {}) {
+	const child = spawn(piCommand.command, [...piCommand.prefix, "--mode", "rpc", "--no-session", ...(model ? ["--model", `internal/${model}`] : [])], { cwd: work, env: envFor(dir, extraEnv), stdio: ["pipe", "pipe", "ignore"] });
 	const waiters = [];
 	const notices = [];
 	let closed = false;
@@ -730,6 +730,168 @@ test("T21", () => {
 	const firstLine = readFileSync(join(root, "profiles", "prompts", "qwen4-35b-a3b.md"), "utf8").split(/\r?\n/)[0];
 	check("T21", "bundled prompt file reaches the request", req[0]?.marker === "qwen4-35b-a3b" && req[0].promptLine === firstLine,
 		`profile=${req[0]?.marker} promptLineIsFileLine=${req[0]?.promptLine === firstLine} promptLine=${JSON.stringify(req[0]?.promptLine?.slice(0, 40))}`);
+});
+
+// The evaluation variables. eval/run.mjs sets them for each pi run.
+const evalVariant = join(root, "tests", "fixtures", "eval-variant");
+const bundledPromptLine = (id) => readFileSync(join(root, "profiles", "prompts", `${id}.md`), "utf8").split(/\r?\n/)[0];
+
+test("T22", () => {
+	// The variant has a profile for Kimi only. Its file replaces the whole bundled profile. The other models get their bundled profiles.
+	reset();
+	print("big-latest", "hello", [], agentDir, { MODEL_HARNESS_PROFILES_DIR: evalVariant });
+	const variant = requests();
+	reset();
+	print("llm-latest", "hello", [], agentDir, { MODEL_HARNESS_PROFILES_DIR: evalVariant });
+	const other = requests();
+	// A directory that is not there: only the bundled profiles are used, and stderr names the cause.
+	reset();
+	const missing = print("big-latest", "hello", [], agentDir, { MODEL_HARNESS_PROFILES_DIR: join(temp, "no-such-variant") });
+	const bundled = requests();
+	check("T22", "MODEL_HARNESS_PROFILES_DIR replaces the user profile directory",
+		variant[0]?.userProfileText === true && !("temperature" in (variant[0]?.params ?? { temperature: "no request" })) &&
+			other[0]?.promptLine === bundledPromptLine("deepseek-v4.1-flash-1017") &&
+			missing.status === 0 && missing.stderr.includes("MODEL_HARNESS_PROFILES_DIR") && bundled[0]?.marker === "kimi-k3.1-pro" && bundled[0].promptLine === bundledPromptLine("kimi-k3.1-pro"),
+		`variant: userProfileText=${variant[0]?.userProfileText} temperature=${variant[0]?.params.temperature}; llm-latest: bundledPrompt=${other[0]?.promptLine === bundledPromptLine("deepseek-v4.1-flash-1017")}; ` +
+			`missing directory: exit=${missing.status} stderrNamesVariable=${missing.stderr.includes("MODEL_HARNESS_PROFILES_DIR")} profile=${bundled[0]?.marker} bundledPrompt=${bundled[0]?.promptLine === bundledPromptLine("kimi-k3.1-pro")}`);
+});
+
+test("T23", () => {
+	reset();
+	const run = print("big-latest", "hello", [], agentDir, { MODEL_HARNESS_BASELINE: "1" });
+	const req = requests();
+	const params = req[0]?.params ?? {};
+	check("T23", "MODEL_HARNESS_BASELINE gives every model the default behavior",
+		req.length === 1 && req[0].marker === null && !("temperature" in params) && !("reasoning_effort" in params) && params.max_tokens === 16384 && !("max_completion_tokens" in params) &&
+			events("apply")[0]?.profile === "_default" && !run.stderr.includes("no profile for"),
+		`requests=${req.length} section=${req[0]?.marker} temperature=${params.temperature} reasoning_effort=${params.reasoning_effort} max_tokens=${params.max_tokens} max_completion_tokens=${params.max_completion_tokens} profile=${events("apply")[0]?.profile} warning=${run.stderr.includes("no profile for")}`);
+});
+
+test("T24", () => {
+	reset();
+	const file = join(temp, "eval-harness.log");
+	print("big-latest", "hello", [], agentDir, { MODEL_HARNESS_LOG: file });
+	const own = jsonl(file);
+	const inAgentDir = jsonl(join(agentDir, "model-harness", "harness.log")).length;
+	// A relative path is relative to <agent dir>/model-harness.
+	const relative = join(agentDir, "model-harness", "eval-relative.log");
+	rmSync(relative, { force: true });
+	print("big-latest", "hello", [], agentDir, { MODEL_HARNESS_LOG: "eval-relative.log" });
+	const relativeEvents = jsonl(relative).map((r) => r.event);
+	check("T24", "MODEL_HARNESS_LOG sets the log file",
+		own.some((r) => r.event === "startup") && own.some((r) => r.event === "apply") && inAgentDir === 0 && relativeEvents.includes("apply"),
+		`events=${own.map((r) => r.event)} linesInAgentDirLog=${inAgentDir} relativePathEvents=${relativeEvents}`);
+});
+
+test("T24b", async () => {
+	// One session with the three variables. MODEL_HARNESS_BASELINE wins over MODEL_HARNESS_PROFILES_DIR.
+	reset();
+	const file = join(temp, "eval-harness-rpc.log");
+	let report = "";
+	await rpc("big-latest", async (s) => {
+		report = await s.harness();
+	}, agentDir, { MODEL_HARNESS_PROFILES_DIR: evalVariant, MODEL_HARNESS_BASELINE: "1", MODEL_HARNESS_LOG: file });
+	const want = [`profiles from: ${evalVariant}`, "baseline: every model uses _default", `log: ${file}`, "model: internal/big-latest -> moonshotai/Kimi-K3.1-Pro -> profile _default"];
+	check("T24b", "/harness names the evaluation variables that are set, and MODEL_HARNESS_BASELINE wins over MODEL_HARNESS_PROFILES_DIR",
+		want.every((line) => report.includes(line)),
+		`found=${want.map((line) => (report.includes(line) ? "1" : "0")).join("")} ${report.split("\n").slice(1, 7).join(" | ")}`);
+});
+
+// The evaluation runner and its report. They start with the environment of envFor: the pi process under the runner must not use a proxy for the mock endpoint.
+const evalTool = (script, args) => spawnSync(process.execPath, [join(root, "eval", script), ...args], { cwd: work, env: envFor(agentDir), encoding: "utf8", timeout: TIMEOUT * 2 });
+const localDate = () => {
+	const d = new Date();
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+/** The record of one run: <out>/<date>/<model>/<variant>/<task>-<n>.jsonl. The date directory is the only one in <out>. */
+const evalRecord = (out, variant, task, n) => {
+	const date = existsSync(out) ? readdirSync(out)[0] ?? "" : "";
+	const file = join(out, date, "big-latest", variant, `${task}-${n}.jsonl`);
+	return existsSync(file) ? { file, ...JSON.parse(readFileSync(file, "utf8").split("\n")[0]) } : undefined;
+};
+const evalResults = join(temp, "eval-results");
+const evalTasks = join(root, "tests", "fixtures", "eval-tasks");
+const reportJson = (dir, extra = []) => {
+	const run = evalTool("report.mjs", [dir, "--format", "json", ...extra]);
+	let parsed;
+	try {
+		parsed = JSON.parse(run.stdout);
+	} catch {}
+	return { status: run.status, stderr: run.stderr, ...(parsed ?? {}) };
+};
+
+test("E1", () => {
+	reset();
+	const dateBefore = localDate();
+	const run = evalTool("run.mjs", ["--model", "big-latest", "--repeat", "2", "--tasks-dir", evalTasks, "--agent-dir", agentDir, "--out", evalResults]);
+	const req = requests();
+	const dates = existsSync(evalResults) ? readdirSync(evalResults) : [];
+	const records = ["pass-task", "fail-task"].flatMap((task) => [1, 2].map((n) => evalRecord(evalResults, "default", task, n)));
+	const json = reportJson(evalResults);
+	const md = evalTool("report.mjs", [evalResults, "--format", "md"]);
+	const of = (task) => (json.summaries ?? []).find((s) => s.variant === "default" && s.task === task);
+	const pass = of("pass-task");
+	const fail = of("fail-task");
+	const figuresOk = [pass, fail].every((s) => s && s.turnsMedian >= 1 && s.tokensMedian > 0 && s.wallSecondsMedian > 0 && typeof s.repairs === "number" && typeof s.budgetStops === "number");
+	const secretFree = records.every((r) => r && !readFileSync(r.file, "utf8").includes("EVAL-WRITE-ANSWER"));
+	check("E1", "evaluation runner records every run, and the report has a value in every column",
+		run.status === 0 && json.status === 0 && md.status === 0 && dates.length === 1 && [dateBefore, localDate()].includes(dates[0]) && records.every(Boolean) &&
+			pass?.successRate === 1 && fail?.successRate === 0 && records.slice(2).every((r) => r?.phase === "check") && figuresOk && pass?.toolCallsMedian === 1 &&
+			!/NaN|null|undefined/.test(md.stdout) && md.stdout.includes("| pass-task | 2 | 100% |") && secretFree && req.length > 0 && req.every((r) => r.marker === null),
+		`exit=${run.status}/${json.status}/${md.status} dates=${dates} records=${records.filter(Boolean).length} pass=${JSON.stringify(pass)} failPhases=${records.slice(2).map((r) => r?.phase)} ` +
+			`markdownClean=${!/NaN|null|undefined/.test(md.stdout)} promptInRecords=${!secretFree} markers=${JSON.stringify([...new Set(req.map((r) => r.marker))])} ${(run.stderr || json.stderr || "").trim().split("\n").pop() ?? ""}`);
+});
+
+test("E2", () => {
+	// After E1: the same task set with a variant directory. The mock gives the same figures to both variants, so no figure is lower.
+	reset();
+	const run = evalTool("run.mjs", ["--model", "big-latest", "--variant", evalVariant, "--repeat", "2", "--tasks-dir", evalTasks, "--agent-dir", agentDir, "--out", evalResults]);
+	const req = requests();
+	const records = ["pass-task", "fail-task"].flatMap((task) => [1, 2].map((n) => evalRecord(evalResults, "eval-variant", task, n)));
+	const json = reportJson(evalResults, ["--baseline", "default"]);
+	const d = json.decisions ?? [];
+	check("E2", "a variant directory is applied, and the report decides against the baseline",
+		run.status === 0 && records.every(Boolean) && req.some((r) => r.userProfileText === true) && json.status === 0 &&
+			d.length === 1 && d[0].variant === "eval-variant" && d[0].adopt === false && /\d/.test(d[0].reason),
+		`exit=${run.status} records=${records.filter(Boolean).length} variantPromptSent=${req.some((r) => r.userProfileText === true)} decisions=${JSON.stringify(d)}`);
+});
+
+test("E3", async () => {
+	// A task set in a directory whose name has a space. Run A: a pi run past the time limit (the mock answers after 30 s),
+	// a pi run past the time limit whose bash command still runs, and a setup that fails. Run B: a setup that fails, then a task that passes.
+	reset();
+	const tasks = join(temp, "eval tasks with space");
+	const marker = join(temp, "eval-late.txt");
+	rmSync(marker, { force: true });
+	const task = (name, prompt, setup = "true\n", checkScript = "true\n") => {
+		mkdirSync(join(tasks, name), { recursive: true });
+		writeFileSync(join(tasks, name, "prompt.md"), `${prompt}\n`);
+		writeFileSync(join(tasks, name, "setup.sh"), setup);
+		writeFileSync(join(tasks, name, "check.sh"), checkScript);
+	};
+	task("a-slow", "EVAL-SLOW Wait for the reply.");
+	task("a-slow-tool", `EVAL-SLOW-TOOL ${marker.split("\\").join("/")}`);
+	task("bad-setup", "EVAL-NOOP Say that the work is complete.", "exit 3\n");
+	cpSync(join(evalTasks, "pass-task"), join(tasks, "pass-task"), { recursive: true });
+	const outA = join(temp, "eval-results-a");
+	const outB = join(temp, "eval-results-b");
+	const startedA = Date.now();
+	const runA = evalTool("run.mjs", ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "a-slow,a-slow-tool,bad-setup", "--repeat", "1", "--timeout-ms", "3000", "--agent-dir", agentDir, "--out", outA]);
+	const secondsA = (Date.now() - startedA) / 1000;
+	const endedA = Date.now();
+	const runB = evalTool("run.mjs", ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "bad-setup,pass-task", "--repeat", "1", "--agent-dir", agentDir, "--out", outB]);
+	// The bash command of a-slow-tool writes the marker 4 s after it starts, unless the runner stopped it with pi.
+	await new Promise((resolve) => setTimeout(resolve, Math.max(0, 4500 - (Date.now() - endedA))));
+	const slow = evalRecord(outA, "default", "a-slow", 1);
+	const slowTool = evalRecord(outA, "default", "a-slow-tool", 1);
+	const badA = evalRecord(outA, "default", "bad-setup", 1);
+	const badB = evalRecord(outB, "default", "bad-setup", 1);
+	const passB = evalRecord(outB, "default", "pass-task", 1);
+	check("E3", "a pi run past the time limit and a setup that fails are recorded, the runner continues, and no child process of pi stays",
+		runA.status === 0 && runB.status === 0 && slow?.phase === "pi-timeout" && slow.timedOut === true && slow.success === false && slowTool?.phase === "pi-timeout" &&
+			badA?.phase === "setup" && badA.piExit === null && badB?.phase === "setup" && passB?.phase === "done" && passB.success === true && secondsA < 25 && !existsSync(marker),
+		`exit=${runA.status}/${runB.status} a-slow=${slow?.phase},timedOut=${slow?.timedOut} a-slow-tool=${slowTool?.phase} bad-setup=${badA?.phase},piExit=${badA?.piExit}/${badB?.phase} pass-task=${passB?.phase},${passB?.success} ` +
+			`runASeconds=${secondsA.toFixed(1)} commandOfStoppedPiRan=${existsSync(marker)} ${(runA.stderr || runB.stderr || "").trim().split("\n").pop() ?? ""}`);
 });
 
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.

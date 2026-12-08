@@ -12,6 +12,8 @@
 // MOCK_REJECT=field1,field2 makes the server refuse requests that have one of these fields (for the probe tests).
 // MOCK_STRICT=null-content,tool-name makes the server refuse an assistant message with null content,
 // or a tool message without a name, as some proxies do.
+// Prompts for eval/run.mjs: EVAL-WRITE-ANSWER (a write tool call), EVAL-SLOW (the reply comes after 30 s),
+// EVAL-SLOW-TOOL <file> (a bash command that writes the file after 4 s).
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -56,6 +58,11 @@ function script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, u
 	if (hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash") && !/HARNESS-BUDGET-REACHED/.test(JSON.stringify(msgs.slice(-2)))) return call("bash", { command: "echo check-again" });
 	// hasToolResult covers the whole session, so a second ENVCHECK prompt in the same session needs lastIsUser.
 	if (lastIsUser && /ENVCHECK/.test(lastUser) && tools.includes("bash")) return call("bash", { command: 'echo "PROFILE_ENV=$HEXAHARNESS_PROFILE"' });
+	// Scripts for eval/run.mjs. EVAL-SLOW (a reply after 30 s) is in the request handler.
+	if (lastIsUser && /EVAL-WRITE-ANSWER/.test(lastUser) && tools.includes("write")) return call("write", { path: "answer.txt", content: "42\n" });
+	// EVAL-SLOW-TOOL <file>: a bash command that writes the file after 4 s. The file shows that pi's command was not stopped.
+	const late = lastUser.match(/EVAL-SLOW-TOOL (\S+)/);
+	if (lastIsUser && late && tools.includes("bash")) return call("bash", { command: `sleep 4; echo late > "${late[1]}"` });
 	// Scripts for scripts/probe-endpoint.mjs
 	if (/PROBE-PARALLEL/.test(lastUser) && tools.includes("get_time") && tools.includes("get_date")) {
 		const calls = [toolCall("get_time", {}, 0), toolCall("get_date", {}, 1)];
@@ -122,19 +129,13 @@ createServer((req, res) => {
 			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, promptLine, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
 			const upstream = mapping()[body.model] ?? body.model; // a real endpoint can report the underlying model here
 			const reply = script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, upstream });
-			const finish = reply.tool_calls ? "tool_calls" : "stop";
-			const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
-			const base = { id: "chatcmpl-mock", created: 1, model: upstream };
-			if (body.stream !== true) {
-				res.writeHead(200, { "content-type": "application/json" });
-				return res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", ...reply }, finish_reason: finish }], usage }));
+			// EVAL-SLOW: the reply comes after 30 s, so that the evaluation runner reaches its time limit.
+			if (/EVAL-SLOW(?!-)/.test(lastUser)) {
+				const timer = setTimeout(() => sendReply(res, body, reply, upstream), 30000);
+				res.on("close", () => clearTimeout(timer));
+				return;
 			}
-			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-			const chunk = { ...base, object: "chat.completion.chunk" };
-			res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: "assistant", ...reply }, finish_reason: null }] })}\n\n`);
-			res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: finish }], ...(body.stream_options?.include_usage ? { usage } : {}) })}\n\n`);
-			res.write("data: [DONE]\n\n");
-			res.end();
+			sendReply(res, body, reply, upstream);
 		});
 		return;
 	}
@@ -143,3 +144,20 @@ createServer((req, res) => {
 }).listen(port, "127.0.0.1", function () {
 	console.log(`mock on ${this.address().port}`);
 });
+
+/** Sends the scripted reply: SSE when the request has "stream": true, JSON if not. */
+function sendReply(res, body, reply, upstream) {
+	const finish = reply.tool_calls ? "tool_calls" : "stop";
+	const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+	const base = { id: "chatcmpl-mock", created: 1, model: upstream };
+	if (body.stream !== true) {
+		res.writeHead(200, { "content-type": "application/json" });
+		return res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", ...reply }, finish_reason: finish }], usage }));
+	}
+	res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+	const chunk = { ...base, object: "chat.completion.chunk" };
+	res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: "assistant", ...reply }, finish_reason: null }] })}\n\n`);
+	res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: finish }], ...(body.stream_options?.include_usage ? { usage } : {}) })}\n\n`);
+	res.write("data: [DONE]\n\n");
+	res.end();
+}

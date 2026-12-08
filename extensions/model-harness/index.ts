@@ -21,9 +21,15 @@
  * User files: <agent dir>/model-harness/{config.json, aliases.json, profiles/*.json}
  * Bundled profiles: <package>/profiles/*.json. A user profile with the same id replaces a bundled one.
  * A profile prompt can name an .md file. The bundled prompts are in <package>/profiles/prompts/.
+ *
+ * Evaluation variables (eval/run.mjs sets them). The extension reads them one time when it loads.
+ * Child pi processes inherit them, so a subagent uses the same variant and the same log.
+ *   MODEL_HARNESS_PROFILES_DIR  replaces <agent dir>/model-harness/profiles. The bundled profiles still load first.
+ *   MODEL_HARNESS_BASELINE=1    no profile file is loaded: every model gets _default. Wins over MODEL_HARNESS_PROFILES_DIR.
+ *   MODEL_HARNESS_LOG           the log file; replaces "log" of config.json.
  */
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -50,6 +56,14 @@ function readJson(path: string, problems: string[]): unknown {
 	}
 }
 
+function isDirectory(path: string): boolean {
+	try {
+		return statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
 export default async function (pi: ExtensionAPI) {
 	const problems: string[] = [];
 	const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -72,7 +86,16 @@ export default async function (pi: ExtensionAPI) {
 		for (const error of found.errors) problems.push(`${aliasesPath}: ${error}. The file is not used.`);
 		if (found.errors.length === 0) staticAliases = rawAliases as Record<string, string>;
 	}
-	const profiles = loadProfiles([join(packageDir, "profiles"), join(userDir, "profiles")], problems);
+	// The evaluation variables (see the top of this file).
+	const baseline = process.env.MODEL_HARNESS_BASELINE === "1";
+	const variantDir = process.env.MODEL_HARNESS_PROFILES_DIR ? resolvePath(process.env.MODEL_HARNESS_PROFILES_DIR) : "";
+	const evalLog = process.env.MODEL_HARNESS_LOG ?? "";
+	const profileDirs = [join(packageDir, "profiles")];
+	if (!variantDir) profileDirs.push(join(userDir, "profiles"));
+	else if (isDirectory(variantDir)) profileDirs.push(variantDir);
+	else if (!baseline) problems.push(`MODEL_HARNESS_PROFILES_DIR: the directory ${variantDir} is not there. Only the bundled profiles are used.`);
+	// The baseline is pi without a profile. config.json and aliases.json still apply: they are facts of the deployment.
+	const profiles = baseline ? [] : loadProfiles(profileDirs, problems);
 	const fallback: Profile = profiles.find((p) => p.id === "_default") ?? { id: "_default", match: [] };
 	const hiddenSkills = new Set(cfg?.hideSkillsInSubagents ?? ["hexaharness"]);
 
@@ -81,7 +104,8 @@ export default async function (pi: ExtensionAPI) {
 	const state = processState();
 	const role: Role = state.depth === 0 ? "main" : "subagent";
 
-	const logPath = cfg?.log ? (isAbsolute(cfg.log) ? cfg.log : join(userDir, cfg.log)) : "";
+	const logSetting = evalLog || cfg?.log; // a relative path is relative to <agent dir>/model-harness
+	const logPath = logSetting ? (isAbsolute(logSetting) ? logSetting : join(userDir, logSetting)) : "";
 	// The log has model ids, profile ids and counters only. It has no prompt, code or tool output.
 	const log = (record: Record<string, unknown>) => {
 		if (!logPath) return;
@@ -201,7 +225,8 @@ export default async function (pi: ExtensionAPI) {
 		if (active.thinkingLevel) pi.setThinkingLevel(active.thinkingLevel);
 		exportEnv(active, state);
 		logApply(why, m, active, tools);
-		const noProfile = active.id === "_default" && ours ? `model-harness: no profile for ${resolver.underlying(m.id)}. pi runs with its default behavior.` : "";
+		// In the baseline every model has _default on purpose: no warning.
+		const noProfile = active.id === "_default" && ours && !baseline ? `model-harness: no profile for ${resolver.underlying(m.id)}. pi runs with its default behavior.` : "";
 		// Without a UI (print or json mode), stderr is the only place that a person or a script can see.
 		if (noProfile && !ctx.hasUI && role === "main") console.error(noProfile);
 		if (ctx.hasUI) {
@@ -324,6 +349,11 @@ export default async function (pi: ExtensionAPI) {
 	registerParallelExecute(pi, log);
 
 	// /harness: show what the extension resolved and applied.
+	const evaluationLines = [
+		...(variantDir ? [`profiles from: ${variantDir}${baseline ? " (not used: MODEL_HARNESS_BASELINE=1)" : ""}`] : []),
+		...(baseline ? ["baseline: every model uses _default"] : []),
+		...(evalLog ? [`log: ${logPath}`] : []),
+	];
 	pi.registerCommand("harness", {
 		description: "Show the model-harness state: model, underlying model, profile, limits, problems",
 		handler: async (_args, ctx) => {
@@ -335,6 +365,7 @@ export default async function (pi: ExtensionAPI) {
 				`model-harness  role=${role}`,
 				`config: ${cfg ? configPath : `none (no provider is registered; write ${configPath})`}`,
 				`model list from: ${source}`,
+				...evaluationLines,
 				m ? `model: ${m.provider}/${m.id} -> ${ours ? resolver.underlying(m.id) : m.id} -> profile ${active?.id ?? "(not applied)"}` : "model: none",
 				...(definition ? [`limits: context window ${definition.contextWindow} (from ${definition.contextFrom}), max output ${definition.maxTokens}`] : []),
 				`active tools: ${pi.getActiveTools().join(", ")}`,

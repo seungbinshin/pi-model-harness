@@ -54,6 +54,12 @@ const MUTATIONS = [
 	{ fail: ["T9b"], what: "the tools that the record removed are not put back", file: "extensions/model-harness/apply.ts", find: "record.base.filter((t) => on.has(t) || !applied.has(t))", put: "record.base.filter((t) => on.has(t))" },
 	{ fail: ["T19b"], what: "the tools that the record added are not removed", file: "extensions/model-harness/apply.ts", find: "active.filter((t) => !base.has(t) && !applied.has(t))", put: "active.filter((t) => !base.has(t))" },
 	{ fail: ["T9d"], what: "a session record is used with a command-line tool flag", find: "if (cliRestrictsTools) return undefined;", put: "" },
+	{ fail: ["T22"], what: "MODEL_HARNESS_PROFILES_DIR does not replace the user profile directory", find: "else if (isDirectory(variantDir)) profileDirs.push(variantDir);", put: 'else if (isDirectory(variantDir)) profileDirs.push(join(userDir, "profiles"));' },
+	{ fail: ["T22"], what: "a MODEL_HARNESS_PROFILES_DIR that is not there is not reported", find: "else if (!baseline) problems.push(`MODEL_HARNESS_PROFILES_DIR: the directory ${variantDir} is not there. Only the bundled profiles are used.`);", put: "" },
+	{ fail: ["T23", "T24b"], what: "MODEL_HARNESS_BASELINE does not stop the profile files", find: "const profiles = baseline ? [] : loadProfiles(profileDirs, problems);", put: "const profiles = loadProfiles(profileDirs, problems);" },
+	{ fail: ["T23"], what: "the baseline writes the no-profile warning", find: "&& ours && !baseline ?", put: "&& ours ?" },
+	{ fail: ["T24"], what: "MODEL_HARNESS_LOG does not replace the log file of config.json", find: "const logSetting = evalLog || cfg?.log;", put: "const logSetting = cfg?.log;" },
+	{ fail: ["T24b"], what: "/harness does not name the evaluation variables", find: "...evaluationLines,", put: "" },
 ];
 
 const only = process.argv.slice(2).map(Number);

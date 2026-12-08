@@ -8,12 +8,14 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "files": ["extensions", "profiles", "examples", "scripts", "README.md", "LICENSE"],
+  "files": ["extensions", "profiles", "examples", "scripts", "eval", "!eval/results", "docs", "README.md", "LICENSE"],
   "scripts": {
     "build": "npm pack --dry-run",
     "lint": "node scripts/lint.mjs",
     "test": "node --test \"tests/unit/*.test.ts\" && node tests/run.mjs",
-    "probe": "node scripts/probe-endpoint.mjs"
+    "probe": "node scripts/probe-endpoint.mjs",
+    "eval": "node eval/run.mjs",
+    "eval:report": "node eval/report.mjs"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

@@ -6,9 +6,9 @@ import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const DIRS = ["extensions", "profiles", "examples", "scripts", "tests"];
-// Files that the tests make at run time.
-const SKIP = ["tests/work", "tests/sessions", "tests/fixtures/agent/extensions", "tests/fixtures/agent/skills", "tests/fixtures/agent/sessions"];
+const DIRS = ["extensions", "profiles", "examples", "scripts", "eval", "tests"];
+// Files that the tests and the evaluation runner make at run time.
+const SKIP = ["eval/results", "tests/work", "tests/sessions", "tests/fixtures/agent/extensions", "tests/fixtures/agent/skills", "tests/fixtures/agent/sessions"];
 
 function* walk(dir) {
 	for (const name of readdirSync(dir).sort()) {

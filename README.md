@@ -27,11 +27,12 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 9. [서브에이전트](#서브에이전트)
 10. [HexaHarness 연결](#hexaharness-연결)
 11. [엔드포인트 조사 스크립트](#엔드포인트-조사-스크립트)
-12. [테스트](#테스트)
-13. [검증 범위](#검증-범위)
-14. [한계](#한계)
-15. [문제 해결](#문제-해결)
-16. [저장소 구조](#저장소-구조)
+12. [프로필 평가](#프로필-평가)
+13. [테스트](#테스트)
+14. [검증 범위](#검증-범위)
+15. [한계](#한계)
+16. [문제 해결](#문제-해결)
+17. [저장소 구조](#저장소-구조)
 
 ## 하는 일
 
@@ -47,6 +48,7 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 | `parallel_execute` | 병렬 도구 호출이 불안정한 모델용 도구. 도구 호출 1개로 여러 호출을 동시에 실행한다 |
 | 설정 점검 | `config.json`, `aliases.json`, 프로필 파일, 프롬프트 파일의 오류를 시작할 때 찾아서 보여준다 |
 | 엔드포인트 조사 | 스크립트가 엔드포인트의 사실을 조사하고 `config.json` 값을 제안한다 |
+| 프로필 평가 | 과제 묶음을 프로필 변형별로 실행하고, 기준선과 비교해서 채택 여부를 판정한다 |
 
 ## 요구 사항
 
@@ -103,11 +105,11 @@ npm test
 기대 결과:
 
 ```
-# pass 69
+# pass 90
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-46 passed, 0 failed, 1 skipped
+53 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -241,11 +243,11 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `47 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
+기대 결과: `54 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
 
 ### 9단계. 결과 기록
 
-프로필 값은 시작값이다. 사내에서 측정하고 고친다. 아래 자료가 있으면 원인을 찾을 수 있다.
+프로필 값은 시작값이다. 사내에서 측정하고 고친다. 측정 방법은 [프로필 평가](#프로필-평가)에 있다. 아래 자료가 있으면 원인을 찾을 수 있다.
 
 - `endpoint-facts.md`: 엔드포인트의 사실. API 키와 주소가 없다.
 - `/harness` 출력: 해석 결과와 설정 문제.
@@ -295,6 +297,7 @@ Windows에서 알아둘 것:
 - 프롬프트 파일(`.md`)도 BOM과 UTF-16을 읽는다. CRLF 줄 끝은 LF로 바꾼다. 그래서 git이 CRLF로 받은 파일도 같은 프롬프트가 된다.
 - 검사 실행기가 pi 패키지를 찾지 못하면 `PI_PACKAGE_DIR`을 준다: `$env:PI_PACKAGE_DIR = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"`.
 - 검사 `T3d`, `T4a`, `T4b`, `T4c`, `T4d`, `T4f`, `T4g`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
+- 검사 `E1`, `E2`, `E3`과 평가 실행기는 과제의 `.sh` 파일을 Git Bash로 실행한다. `.gitattributes`가 `.sh` 파일을 LF 줄 끝으로 받게 한다.
 - `T6`은 `HEXA_SKILL_DIR`을 줄 때만 실행된다. bash에 `python3` 명령이 없으면 주지 않는다.
 
 ## 동작 방식
@@ -431,6 +434,18 @@ pi는 출력 한도(`max_tokens`)를 요청마다 컨텍스트 창에 맞춰 줄
 `compat`의 우선순위는 낮은 것부터 `config.compat`, 프로필의 `model.compat`, `config.models.<id>.compat`다.
 
 `apiKey`의 `!명령` 형식은 pi가 모델 요청에서만 처리한다. 확장의 모델 목록 요청은 키 문자열과 `"$이름"`만 처리한다.
+
+### 평가용 환경 변수
+
+평가 실행기(`eval/run.mjs`)가 설정한다. 손으로 설정해도 된다. 확장은 로드할 때 한 번 읽는다. pi의 자식 프로세스(서브에이전트)도 같은 값을 받는다.
+
+| 변수 | 내용 |
+|---|---|
+| `MODEL_HARNESS_PROFILES_DIR` | 이 폴더가 `<pi 에이전트 폴더>/model-harness/profiles`를 대신한다. 번들 프로필은 먼저 읽는다. 폴더가 없으면 `problems`에 원인을 남기고 번들 프로필만 쓴다 |
+| `MODEL_HARNESS_BASELINE=1` | 프로필 파일을 읽지 않는다. 모든 모델이 `_default`(pi 기본 동작)를 쓰고, 프로필이 없다는 경고를 쓰지 않는다. `config.json`과 `aliases.json`은 그대로 적용한다. `MODEL_HARNESS_PROFILES_DIR`보다 우선한다 |
+| `MODEL_HARNESS_LOG` | 로그 파일. `config.json`의 `log`를 대신한다. 상대 경로는 `model-harness/` 기준이다 |
+
+설정한 변수는 `/harness`에 한 줄씩 나온다: `profiles from: <폴더>`, `baseline: every model uses _default`, `log: <파일>`.
 
 ### aliases.json
 
@@ -591,10 +606,26 @@ node scripts/probe-endpoint.mjs [옵션]
 같은 모델을 가리키는 서빙 id는 1개만 조사한다. 제안 값은 나머지 id에도 쓴다.
 엔드포인트가 응답하지 않으면 종료 코드 1로 끝나고 보고서를 쓰지 않는다.
 
+## 프로필 평가
+
+과제 묶음을 순정 pi로 실행해서 프로필 변경의 효과를 잰다. 자세한 절차는 [docs/evaluation.md](docs/evaluation.md)에 있다.
+
+```bash
+node eval/run.mjs --model <서빙 id> --variant default            # 기준선: 모든 모델이 _default
+node eval/run.mjs --model <서빙 id> --variant <변형 프로필 폴더>  # 변경한 프로필
+node eval/report.mjs eval/results                                # 표와 채택 판정
+```
+
+- 과제는 `prompt.md`, `setup.sh`, `check.sh`가 있는 폴더다. 판정은 `check.sh`의 종료 코드다. 예제 과제 2개가 `eval/tasks/`에 있다. 사내 과제는 저장소 밖에 두고 `--tasks-dir`로 준다.
+- 실행마다 기록 1개를 `eval/results/`에 쓴다. 기록에는 수치만 있다. 프롬프트와 도구 출력은 없다.
+- 채택 규칙: 성공률이 기준선보다 낮지 않고, 토큰 중앙값 또는 턴 중앙값이 낮다.
+- 채택한 값은 [docs/profile-decisions.md](docs/profile-decisions.md)에 쓴다.
+- `setup.sh`와 `check.sh`는 bash로 실행한다. Windows에서는 Git Bash를 쓴다. 찾지 못하면 `--shell`로 경로를 준다.
+
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 69개 + 통합 검사 47개
+npm test                    # 단위 테스트 90개 + 통합 검사 54개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -649,9 +680,13 @@ npm run lint                # 구문 검사
 | T20 | BOM이 있거나 UTF-16인 설정 파일을 읽음 (Windows 도구가 만드는 파일) |
 | T18 | 엔드포인트가 거부하는 요청 필드를 뺌 |
 | T21 | 번들 프롬프트 파일의 글이 요청에 들어감 |
+| T22, T23, T24 | 평가용 환경 변수: `MODEL_HARNESS_PROFILES_DIR`가 사용자 프로필 폴더를 대신함(없는 폴더면 번들 프로필만 쓰고 stderr에 원인). `MODEL_HARNESS_BASELINE`이면 모든 모델이 pi 기본 동작이고 경고가 없음. `MODEL_HARNESS_LOG`가 로그 파일을 정함(상대 경로 포함) |
+| T24b | `/harness`가 설정한 평가용 환경 변수를 보여줌. `MODEL_HARNESS_BASELINE`이 `MODEL_HARNESS_PROFILES_DIR`보다 우선 |
+| E1, E2 | 평가 실행기가 모든 실행을 기록하고 보고서의 모든 열에 값이 있음. 변형 폴더가 적용되고 보고서가 기준선과 비교해서 판정함 |
+| E3 | 제한 시간을 넘은 pi 실행과 실패한 `setup.sh`를 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 과제 폴더 경로에 공백이 있음 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 40개다.
+`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 46개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -662,15 +697,15 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 69개 통과 |
-| 통합 검사 | 47개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 46개 통과, `T6` 건너뜀 |
-| 변이 검사 | 40개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 단위 테스트 | 90개 통과 |
+| 통합 검사 | 54개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 53개 통과, `T6` 건너뜀 |
+| 변이 검사 | 46개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 
 검증하지 않은 것:
 
-- **실제 모델.** 모든 검사는 모의 엔드포인트의 정해진 응답을 쓴다. 프로필 값이 실제 모델의 성능을 올리는지는 측정하지 않았다.
+- **실제 모델.** 모든 검사는 모의 엔드포인트의 정해진 응답을 쓴다. 프로필 값이 실제 모델의 성능을 올리는지는 측정하지 않았다. 평가 실행기는 있지만 사내 모델로 측정한 기록은 없다.
 - 실제 사내 엔드포인트의 응답 형식. 조사 스크립트가 이 차이를 찾는다.
 - macOS와 Windows에서의 실행. Windows용 동작(pi를 셸 없이 시작, pi 패키지 탐색, 설정 파일의 BOM과 UTF-16)은 Linux에서 단위 테스트와 `T20`으로 확인했다.
 - pi의 `openai-responses` API. 검사는 `openai-completions`만 쓴다.
@@ -724,6 +759,12 @@ examples/                             config.json, aliases.json, 에이전트 �
 scripts/probe-endpoint.mjs            엔드포인트 조사
 scripts/lint.mjs                      구문 검사
 scripts/lib/pi-command.mjs            pi 시작 방법: node와 pi 스크립트로 시작한다
+eval/run.mjs                          평가 실행기: 과제 묶음을 프로필 변형으로 실행하고 기록을 쓴다
+eval/report.mjs                       평가 보고서: 표와 채택 판정
+eval/lib/                             평가 도구의 부품: bash 찾기, pi 출력 세기, 통계
+eval/tasks/                           예제 평가 과제
+docs/evaluation.md                    평가 절차
+docs/profile-decisions.md             채택한 프로필 값의 기록
 tests/unit/                           단위 테스트
 tests/run.mjs                         통합 검사
 tests/lib/                            검사 실행기의 부품: 모의 엔드포인트 시작
@@ -731,6 +772,8 @@ tests/mutation.mjs                    변이 검사
 tests/mock/server.mjs                 모의 엔드포인트
 tests/fixtures/agent/                 검사용 pi 에이전트 폴더
 tests/fixtures/extensions/            검사용 pi 확장 (T19c의 /tree-back 명령)
+tests/fixtures/eval-tasks/            검사용 평가 과제
+tests/fixtures/eval-variant/          검사용 프로필 변형
 .hexaharness/, AGENTS.md, CLAUDE.md   이 저장소를 HexaHarness로 작업할 때 쓰는 설정
 ```
 

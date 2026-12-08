@@ -1,0 +1,128 @@
+// Unit tests of eval/lib/stats.mjs. Run: node --test "tests/unit/*.test.ts"
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decide, decisions, median, summarize, toMarkdown } from "../../eval/lib/stats.mjs";
+
+/** A run record of a run that ended with check.sh. fields replace the default figures. */
+function record(task: string, n: number, fields: Record<string, unknown> = {}) {
+	return {
+		schema: 1, task, n, model: "m", variant: "v", startedAt: "2026-12-08T00:00:00.000Z", wallMs: 1000, success: true, phase: "done", checkExit: 0, piExit: 0, timedOut: false,
+		turns: 2, toolCalls: 1, inputTokens: 10, outputTokens: 5, repairs: { toolCallAsText: 0, emptyResponse: 0 }, budget: { soft: 0, hard: 0 }, hexaharness: null, extensionErrors: 0,
+		...fields,
+	};
+}
+
+/** The 4 records of the brief: task "a" passes two times, task "b" fails two times and has no token figures. */
+function sample(variant = "v", tasks = ["a", "b"]) {
+	const out = [];
+	if (tasks.includes("a")) {
+		out.push(record("a", 1, { variant, turns: 2, inputTokens: 10, outputTokens: 5, wallMs: 1000, repairs: { toolCallAsText: 1, emptyResponse: 0 } }));
+		out.push(record("a", 2, { variant, turns: 4, inputTokens: 30, outputTokens: 5, wallMs: 3000, repairs: { toolCallAsText: 1, emptyResponse: 0 } }));
+	}
+	if (tasks.includes("b")) {
+		for (const n of [1, 2]) out.push(record("b", n, { variant, success: false, phase: "check", checkExit: 1, inputTokens: null, outputTokens: null }));
+	}
+	return out;
+}
+
+const summary = (successRate: number, tokensMedian: number | null, turnsMedian: number | null) => ({
+	model: "m", variant: "v", task: "(all)", runs: 4, successRate, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, budgetStops: 0, harnessEvents: null,
+});
+
+test("median: no value gives null; an even count gives the mean of the two middle values", () => {
+	assert.equal(median([]), null);
+	assert.equal(median([3]), 3);
+	assert.equal(median([4, 1, 3]), 3);
+	assert.equal(median([4, 1, 3, 2]), 2.5);
+});
+
+test("summarize gives one summary for each task and one for (all); a missing figure is null, not 0", () => {
+	const all = summarize(sample());
+	const a = all.find((s) => s.task === "a");
+	const b = all.find((s) => s.task === "b");
+	const total = all.find((s) => s.task === "(all)");
+	assert.deepEqual(all.map((s) => s.task), ["a", "b", "(all)"]);
+	assert.deepEqual([a?.runs, a?.successRate, a?.turnsMedian, a?.tokensMedian, a?.wallSecondsMedian, a?.repairs], [2, 1, 3, 25, 2, 2]);
+	assert.equal(b?.successRate, 0);
+	assert.equal(b?.tokensMedian, null);
+	assert.deepEqual([total?.runs, total?.successRate, total?.tokensMedian], [4, 0.5, 25]);
+	assert.equal(total?.harnessEvents, null); // no run has HexaHarness events
+});
+
+test("summarize: a run without pi figures (setup failed) is counted in runs, but not in the medians", () => {
+	const setup = record("a", 3, { success: false, phase: "setup", wallMs: null, turns: null, toolCalls: null, inputTokens: null, outputTokens: null, repairs: null, budget: null });
+	const a = summarize([...sample("v", ["a"]), setup]).find((s) => s.task === "a");
+	assert.deepEqual([a?.runs, a?.turnsMedian, a?.wallSecondsMedian, a?.repairs], [3, 3, 2, 2]);
+	assert.ok(Math.abs((a?.successRate ?? 0) - 2 / 3) < 1e-9);
+});
+
+test("summarize: budget stops count the runs with a budget event; HexaHarness events are summed", () => {
+	const records = [
+		record("a", 1, { budget: { soft: 1, hard: 2 }, hexaharness: { sensorRegression: 1, repeatedError: 1 } }),
+		record("a", 2, { budget: { soft: 1, hard: 0 }, hexaharness: { sensorRegression: 0, repeatedError: 0 } }),
+		record("a", 3),
+	];
+	const a = summarize(records).find((s) => s.task === "a");
+	assert.equal(a?.budgetStops, 2);
+	assert.equal(a?.harnessEvents, 2);
+});
+
+test("decide: adopt when the success rate is not lower and the token or the turn median is lower", () => {
+	const base = summary(0.5, 100, 10);
+	const tokens = decide(summary(0.5, 90, 10), base);
+	assert.equal(tokens.adopt, true);
+	assert.match(tokens.reason, /90/);
+	assert.match(tokens.reason, /100/);
+	assert.equal(decide(summary(0.6, 100, 9), base).adopt, true);
+	const worse = decide(summary(0.4, 50, 5), base);
+	assert.equal(worse.adopt, false);
+	assert.match(worse.reason, /success rate is lower/);
+	assert.match(worse.reason, /40%/);
+	const same = decide(summary(0.5, 100, 10), base);
+	assert.equal(same.adopt, false);
+	assert.match(same.reason, /no figure is lower/);
+});
+
+test("decide: a missing figure is not lower; with no figure to compare there is no decision", () => {
+	assert.equal(decide(summary(0.5, null, 9), summary(0.5, 100, 10)).adopt, true);
+	const missing = decide(summary(0.5, null, null), summary(0.5, null, null));
+	assert.equal(missing.adopt, null);
+	assert.match(missing.reason, /token median/);
+	assert.match(missing.reason, /turn median/);
+	assert.deepEqual(decide(summary(0.5, 90, 10), undefined), { adopt: null, reason: "no baseline" });
+});
+
+test("decisions: one for each variant that is not the baseline; a different task set or no baseline gives no decision", () => {
+	const summaries = summarize([...sample("default"), ...sample("v2"), ...sample("v3", ["a"])]);
+	const got = decisions(summaries, "default");
+	assert.deepEqual(got.map((d) => d.variant), ["v2", "v3"]);
+	assert.equal(got[0].model, "m");
+	assert.equal(got[0].adopt, false); // the same figures: no figure is lower
+	assert.deepEqual([got[1].adopt, got[1].reason], [null, "the task set differs from the baseline"]);
+	// A different run count is a different task set too.
+	const fewer = summarize([...sample("default"), ...sample("v4").slice(1)]);
+	assert.equal(decisions(fewer, "default")[0].reason, "the task set differs from the baseline");
+	const noBaseline = decisions(summarize([...sample("v2"), ...sample("v3")]), "default");
+	assert.equal(noBaseline.length, 2);
+	assert.ok(noBaseline.every((d) => d.adopt === null && d.reason === "no baseline"));
+});
+
+test("toMarkdown prints every column, with - for a missing figure and never NaN, null or undefined", () => {
+	const text = toMarkdown(summarize(sample()));
+	assert.ok(text.includes("| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | HexaHarness events |"), text);
+	const row = text.split("\n").find((line) => line.startsWith("| b | 2 | 0% |")) ?? "";
+	assert.ok(row, text);
+	assert.equal(row.split("|").map((cell) => cell.trim())[6], "-");
+	assert.ok(text.includes("| (all) | 4 | 50% |"), text);
+	assert.doesNotMatch(text, /NaN|null|undefined/);
+});
+
+test("toMarkdown prints a decision table for a model with a variant that is not the baseline", () => {
+	const both = toMarkdown(summarize([...sample("default"), ...sample("v2")]), { baseline: "default" });
+	assert.match(both, /\| v2 \| do not adopt \| no figure is lower/);
+	const alone = toMarkdown(summarize(sample("v2")), { baseline: "default" });
+	assert.match(alone, /\| v2 \| no decision \| no baseline \|/);
+	const onlyBaseline = toMarkdown(summarize(sample("default")), { baseline: "default" });
+	assert.match(onlyBaseline, /No decision: the results have no variant other than the baseline "default"\./);
+	for (const text of [both, alone, onlyBaseline]) assert.doesNotMatch(text, /NaN|null|undefined/);
+});

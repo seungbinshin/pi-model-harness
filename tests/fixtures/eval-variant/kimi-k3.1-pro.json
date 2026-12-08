@@ -1,0 +1,1 @@
+{ "id": "kimi-k3.1-pro", "match": ["kimi-k3.1-pro", "kimi-k3.1"], "prompt": "USER-PROFILE-TEXT variant", "budget": { "softTurns": 2, "hardTurns": 4 } }

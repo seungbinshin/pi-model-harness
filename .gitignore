@@ -1,6 +1,9 @@
 node_modules/
 endpoint-facts.md
 
+# records of eval/run.mjs
+eval/results/
+
 # HexaHarness runtime evidence
 .hexaharness/artifacts/
 .hexaharness/events/
