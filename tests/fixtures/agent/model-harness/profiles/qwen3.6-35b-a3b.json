@@ -1,0 +1,37 @@
+{
+  "id": "qwen3.6-35b-a3b",
+  "match": [
+    "qwen3.6-35b-a3b"
+  ],
+  "model": {
+    "reasoning": true,
+    "input": [
+      "text",
+      "image"
+    ],
+    "contextWindow": 262144,
+    "maxTokens": 16384,
+    "samplingParams": {
+      "temperature": 0.7,
+      "top_p": 0.8
+    }
+  },
+  "thinkingLevel": "low",
+  "tools": {
+    "enable": [],
+    "disable": [
+      "subagent"
+    ]
+  },
+  "prompt": "Do one step at a time. Read a file before you edit it. Make small edits.",
+  "subagentPrompt": "You are a subagent. Return only the result that the task asks for.",
+  "env": {
+    "HEXAHARNESS_PROFILE": "guided"
+  },
+  "repair": {
+    "toolCallAsText": 2
+  },
+  "request": {
+    "tool_choice": "auto"
+  }
+}

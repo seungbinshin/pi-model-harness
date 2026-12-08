@@ -1,0 +1,12 @@
+{
+  "id": "embedding",
+  "kind": "embedding",
+  "match": [
+    "qwen3-embedding",
+    "bge-",
+    "text-embedding"
+  ],
+  "notes": [
+    "Embedding models are not chat models. The extension does not put them in the pi model list."
+  ]
+}

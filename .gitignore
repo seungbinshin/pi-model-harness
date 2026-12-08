@@ -1,0 +1,17 @@
+node_modules/
+endpoint-facts.md
+
+# HexaHarness runtime evidence
+.hexaharness/artifacts/
+.hexaharness/events/
+.hexaharness/proposals/
+.hexaharness/runtime/
+.hexaharness/state/
+.hexaharness/STOP
+.hexaharness/external-action.key
+
+# files that the mock endpoint writes when it runs by hand
+tests/mock/*.jsonl
+tests/mock/no-models
+tests/mock/slow-models
+tests/mock/limits.json

@@ -1,0 +1,117 @@
+// Mock OpenAI-compatible endpoint for the tests. It stands in for an internal model endpoint.
+// - GET  /v1/models            served ids + "root" (underlying model), read from mapping.json on every call
+// - POST /v1/chat/completions  scripted answers (SSE when "stream" is true, JSON if not)
+// State directory (MOCK_STATE_DIR, default: this directory):
+//   mapping.json     served id -> underlying model name
+//   limits.json      optional. served id -> context limit, reported as "max_model_len" and enforced on max tokens
+//   no-models        optional flag file: 404 on /v1/models
+//   slow-models      optional flag file: 5 s delay on /v1/models
+//   requests.jsonl   one line for each chat request      models.jsonl   one line for each model list request
+// MOCK_REJECT=field1,field2 makes the server refuse requests that have one of these fields (for the probe tests).
+import { createServer } from "node:http";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const state = process.env.MOCK_STATE_DIR ?? here;
+const LOG = join(state, "requests.jsonl");
+const port = Number(process.env.MOCK_PORT ?? 8765);
+const rejected = (process.env.MOCK_REJECT ?? "").split(",").filter(Boolean);
+const mapping = () => JSON.parse(readFileSync(join(state, "mapping.json"), "utf8"));
+const limits = () => (existsSync(join(state, "limits.json")) ? JSON.parse(readFileSync(join(state, "limits.json"), "utf8")) : {});
+const textOf = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p.text ?? "").join("") : "");
+const toolCall = (name, args, index = 0) => ({ index, id: `call_${Date.now()}_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
+
+/** Decide the scripted reply: { content, tool_calls, reasoning_content }. */
+function script(body, { sys, tools, hasToolResult, lastUser, msgs }) {
+	const say = (content, extra = {}) => ({ content, ...extra });
+	const call = (name, args) => ({ content: null, tool_calls: [toolCall(name, args)] });
+	const allUser = msgs.filter((m) => m.role === "user").map((m) => textOf(m.content)).join("\n");
+	// A model that does not obey the harness instructions.
+	if (/LOOPHARD/.test(allUser) && tools.includes("bash")) return call("bash", { command: "echo again" });
+	if (/MALFORMEDALWAYS/.test(allUser)) return say('<tool_call>\n{"name": "bash", "arguments": {"command": "echo never"}}\n</tool_call>');
+	if (/EMPTY/.test(lastUser) && !hasToolResult) return say("", { reasoning_content: "I will run the check now." });
+	if (/MALFORMED/.test(lastUser) && !hasToolResult) return say('<tool_call>\n{"name": "bash", "arguments": {"command": "echo repaired"}}\n</tool_call>');
+	if (/HARNESS-REPAIR: Your last reply has a tool call/.test(lastUser) && !hasToolResult && tools.includes("bash")) return call("bash", { command: "echo repaired" });
+	if (!hasToolResult && /HEXAPROFILE/.test(lastUser) && tools.includes("bash")) return call("bash", { command: `python3 -I "${process.env.HEXA_SKILL_DIR}/scripts/process_profile.py"` });
+	if (!hasToolResult && /PLAIN/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "plain", task: "hello" });
+	if (!hasToolResult && /CHECKER/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "checker", task: "HEXAPROFILE" });
+	if (!hasToolResult && /DELEGATE/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "vision", task: "Describe diagram.png" });
+	if (!hasToolResult && /PARALLELBAD/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "no_such_tool", args: {} }, { tool: "bash", args: { command: "echo GOOD" } }] });
+	if (!hasToolResult && /PARALLEL/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "bash", args: { command: "sleep 1; echo A" } }, { tool: "bash", args: { command: "sleep 1; echo B" } }] });
+	if (!hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash")) return call("bash", { command: "echo check" });
+	if (hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash") && !/HARNESS-BUDGET-REACHED/.test(JSON.stringify(msgs.slice(-2)))) return call("bash", { command: "echo check-again" });
+	// Scripts for scripts/probe-endpoint.mjs
+	if (/PROBE-PARALLEL/.test(lastUser) && tools.includes("get_time") && tools.includes("get_date")) {
+		const calls = [toolCall("get_time", {}, 0), toolCall("get_date", {}, 1)];
+		return { content: null, tool_calls: body.parallel_tool_calls === false ? calls.slice(0, 1) : calls };
+	}
+	if (/PROBE-TOOL/.test(lastUser) && tools.includes("get_time")) return call("get_time", {});
+	const marker = (sys.match(/HARNESS-PROFILE=([\w.\-]+)/) ?? [])[1] ?? null;
+	return say(`answer from ${body.model} (profile=${marker})`);
+}
+
+createServer((req, res) => {
+	if (req.method === "GET" && req.url.startsWith("/v1/models")) {
+		appendFileSync(join(state, "models.jsonl"), `${JSON.stringify({ t: Date.now(), auth: req.headers.authorization ?? null })}\n`);
+		if (existsSync(join(state, "no-models"))) {
+			res.writeHead(404);
+			return res.end("not found");
+		}
+		const send = () => {
+			const limit = limits();
+			const data = Object.entries(mapping()).map(([id, root]) => ({ id, object: "model", owned_by: "mock", root, ...(limit[id] ? { max_model_len: limit[id] } : {}) }));
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(JSON.stringify({ object: "list", data }));
+		};
+		return existsSync(join(state, "slow-models")) ? setTimeout(send, 5000) : send();
+	}
+	if (req.method === "POST" && req.url.startsWith("/v1/chat/completions")) {
+		let raw = "";
+		req.on("data", (d) => (raw += d));
+		req.on("end", () => {
+			const body = JSON.parse(raw);
+			const refused = rejected.find((field) => field in body);
+			if (refused) {
+				res.writeHead(400, { "content-type": "application/json" });
+				return res.end(JSON.stringify({ error: { message: `Unrecognized request argument supplied: ${refused}`, type: "invalid_request_error" } }));
+			}
+			// As vLLM does: the request is refused when the output limit does not fit the context limit.
+			const limit = limits()[body.model];
+			const wanted = body.max_tokens ?? body.max_completion_tokens ?? 0;
+			if (limit && wanted >= limit) {
+				res.writeHead(400, { "content-type": "application/json" });
+				return res.end(JSON.stringify({ error: { message: `This model's maximum context length is ${limit} tokens. However, you requested ${wanted + 12} tokens (12 in the messages, ${wanted} in the completion).`, type: "BadRequestError", code: 400 } }));
+			}
+			const msgs = body.messages ?? [];
+			const sys = msgs.filter((m) => m.role === "system" || m.role === "developer").map((m) => textOf(m.content)).join("\n");
+			const tools = (body.tools ?? []).map((t) => t.function?.name ?? t.name);
+			const hasToolResult = msgs.some((m) => m.role === "tool");
+			const lastUser = textOf([...msgs].reverse().find((m) => m.role === "user")?.content ?? "");
+			const lastTool = textOf([...msgs].reverse().find((m) => m.role === "tool")?.content ?? "").slice(0, 400);
+			const marker = (sys.match(/HARNESS-PROFILE=([\w.\-]+)/) ?? [])[1] ?? null;
+			const role = (sys.match(/HARNESS-ROLE=([\w.\-]+)/) ?? [])[1] ?? null;
+			const { messages: _m, tools: _t, ...params } = body;
+			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
+			const upstream = mapping()[body.model] ?? body.model; // a real endpoint can report the underlying model here
+			const reply = script(body, { sys, tools, hasToolResult, lastUser, msgs });
+			const finish = reply.tool_calls ? "tool_calls" : "stop";
+			const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+			const base = { id: "chatcmpl-mock", created: 1, model: upstream };
+			if (body.stream !== true) {
+				res.writeHead(200, { "content-type": "application/json" });
+				return res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", ...reply }, finish_reason: finish }], usage }));
+			}
+			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+			const chunk = { ...base, object: "chat.completion.chunk" };
+			res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: "assistant", ...reply }, finish_reason: null }] })}\n\n`);
+			res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: finish }], ...(body.stream_options?.include_usage ? { usage } : {}) })}\n\n`);
+			res.write("data: [DONE]\n\n");
+			res.end();
+		});
+		return;
+	}
+	res.writeHead(404);
+	res.end();
+}).listen(port, "127.0.0.1", () => console.log(`mock on ${port}`));

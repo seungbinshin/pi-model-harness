@@ -1,0 +1,35 @@
+{
+  "id": "kimi-k3.1-pro",
+  "match": [
+    "kimi-k3.1-pro",
+    "kimi-k3.1"
+  ],
+  "notes": [
+    "Starting values from public sources. Confirm them with your own evaluation.",
+    "Model card: 1,048,576-token context; reasoning_effort low/high/max; the vendor evaluations used temperature 1.0 and top_p 0.95.",
+    "Kimi's own API fixes temperature and top_p. If your endpoint rejects them, remove samplingParams.",
+    "The predecessor K2.7 often returned replies with no action and no text in Pi CLI, so the emptyResponse repair is on."
+  ],
+  "model": {
+    "reasoning": true,
+    "input": [
+      "text",
+      "image"
+    ],
+    "contextWindow": 1048576,
+    "maxTokens": 32768,
+    "samplingParams": {
+      "temperature": 1.0,
+      "top_p": 0.95
+    }
+  },
+  "thinkingLevel": "high",
+  "prompt": "Work from three things: the goal, the limits (what you must not change), and the completion check. Choose the steps yourself. When the completion check passes, stop and report the result and what you did not verify.",
+  "repair": {
+    "emptyResponse": 2,
+    "toolCallAsText": 1
+  },
+  "env": {
+    "HEXAHARNESS_PROFILE": "guided"
+  }
+}

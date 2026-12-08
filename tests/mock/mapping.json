@@ -1,0 +1,14 @@
+{
+  "big-latest": "moonshotai/Kimi-K3.1-Pro",
+  "llm-latest": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "medium-latest": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "small-latest": "Qwen/Qwen3.6-35B-A3B",
+  "vision-latest": "Qwen/Qwen3.6-35B-A3B",
+  "Qwen4-35B-A3B": "Qwen/Qwen4-35B-A3B",
+  "Ergo": "Amazon-FMR/Ergo",
+  "mystery-latest": "Mystery/Unknown-9",
+  "opaque-latest": "/srv/weights/model-a",
+  "Qwen3-Embedding-8B": "Qwen/Qwen3-Embedding-8B",
+  "bge-m3": "BAAI/bge-m3",
+  "bge-reranker-v2-m3": "BAAI/bge-reranker-v2-m3"
+}

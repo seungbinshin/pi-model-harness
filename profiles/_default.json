@@ -1,0 +1,7 @@
+{
+  "id": "_default",
+  "match": [],
+  "notes": [
+    "Used when no profile matches. It changes nothing: pi runs with its default behavior."
+  ]
+}

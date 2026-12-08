@@ -1,0 +1,21 @@
+{
+  "name": "pi-model-harness",
+  "version": "0.1.0",
+  "description": "pi extension that applies a per-model harness profile: prompt, tools, request fields, turn budget and reply repair. It follows the model in the main session and in subagents.",
+  "keywords": ["pi-package", "pi-extension", "harness", "model-profile", "subagent"],
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": ["extensions", "profiles", "examples", "scripts", "README.md", "LICENSE"],
+  "scripts": {
+    "build": "npm pack --dry-run",
+    "lint": "node scripts/lint.mjs",
+    "test": "node --test \"tests/unit/*.test.ts\" && node tests/run.mjs",
+    "probe": "node scripts/probe-endpoint.mjs"
+  },
+  "pi": {
+    "extensions": ["./extensions/model-harness/index.ts"]
+  }
+}

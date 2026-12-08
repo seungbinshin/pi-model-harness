@@ -1,0 +1,32 @@
+{
+  "id": "kimi-k3.1-pro",
+  "match": [
+    "kimi-k3.1-pro",
+    "kimi-k3.1"
+  ],
+  "model": {
+    "reasoning": true,
+    "input": [
+      "text",
+      "image"
+    ],
+    "contextWindow": 1048576,
+    "maxTokens": 32768,
+    "samplingParams": {
+      "temperature": 1.0,
+      "top_p": 0.95
+    }
+  },
+  "thinkingLevel": "high",
+  "tools": {
+    "enable": [],
+    "disable": []
+  },
+  "prompt": "Work from the goal, the limits, and the completion check. Choose the steps yourself.",
+  "env": {
+    "HEXAHARNESS_PROFILE": "verify,review"
+  },
+  "repair": {
+    "emptyResponse": 2
+  }
+}

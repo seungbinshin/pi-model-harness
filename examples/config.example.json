@@ -1,0 +1,10 @@
+{
+  "provider": "internal",
+  "baseUrl": "https://llm.example.internal/v1",
+  "apiKey": "$INTERNAL_LLM_API_KEY",
+  "api": "openai-completions",
+  "compat": {},
+  "log": "harness.log",
+  "discoveryTimeoutMs": 3000,
+  "models": {}
+}

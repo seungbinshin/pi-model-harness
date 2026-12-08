@@ -1,0 +1,147 @@
+/**
+ * Pure functions of model-harness: model name matching, and checks of config.json, aliases.json and profile files.
+ * This file has no pi import. Node.js can load it directly (tests and scripts).
+ */
+
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface Config {
+	provider: string; // provider id in pi, for example "internal"
+	baseUrl: string; // OpenAI-compatible base URL, usually ends in /v1
+	apiKey?: string; // literal, or "$NAME" to read an environment variable
+	api?: string; // default "openai-completions"
+	headers?: Record<string, string>;
+	compat?: Record<string, unknown>; // endpoint-wide pi compat flags, merged into each model
+	models?: Record<string, Record<string, unknown>>; // per served id: pi model fields of this deployment (contextWindow, maxTokens ...)
+	log?: string; // log file; a relative path is relative to <agent dir>/model-harness
+	discoveryTimeoutMs?: number; // default 3000
+	hideSkillsInSubagents?: string[]; // default ["hexaharness"]
+}
+
+export interface Profile {
+	id: string;
+	match: string[]; // model name prefixes; the longest match wins
+	kind?: "chat" | "embedding" | "reranker";
+	notes?: unknown; // free text for people; not used
+	model?: Record<string, unknown>; // pi model fields: reasoning, input, contextWindow, maxTokens, samplingParams, compat ...
+	thinkingLevel?: ThinkingLevel;
+	tools?: { enable?: string[]; disable?: string[] };
+	prompt?: string; // text of the model_harness system prompt section
+	subagentPrompt?: string; // added when this process is a subagent
+	request?: Record<string, unknown>; // fields merged into every provider payload
+	budget?: { softTurns?: number; hardTurns?: number };
+	// How many times one run asks again: a tool call that arrives as text, or a reply with no tool call and no text.
+	repair?: { toolCallAsText?: number; emptyResponse?: number };
+	env?: Record<string, string>; // exported to the tools of this process, for example HEXAHARNESS_PROFILE
+}
+
+export interface Findings {
+	errors: string[]; // the file is not used
+	warnings: string[]; // the file is used; the named part has no effect or is doubtful
+}
+
+export const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const KINDS = ["chat", "embedding", "reranker"];
+const PROFILE_FIELDS = ["id", "match", "kind", "notes", "model", "thinkingLevel", "tools", "prompt", "subagentPrompt", "request", "budget", "repair", "env"];
+const CONFIG_FIELDS = ["provider", "baseUrl", "apiKey", "api", "headers", "compat", "models", "log", "discoveryTimeoutMs", "hideSkillsInSubagents"];
+
+/** "moonshotai/Kimi K3.1-Pro" -> "kimi-k3.1-pro" */
+export const normalizeModelName = (name: string): string =>
+	name.toLowerCase().replace(/^.*\//, "").replace(/[\s_]+/g, "-");
+
+/** The profile with the longest "match" prefix of the model name. */
+export function matchProfile<P extends { match: string[] }>(profiles: P[], name: string | undefined): P | undefined {
+	if (!name) return undefined;
+	const normalized = normalizeModelName(name);
+	let best: P | undefined;
+	let bestLength = 0;
+	for (const profile of profiles) {
+		for (const entry of profile.match) {
+			const prefix = normalizeModelName(entry);
+			if (prefix && normalized.startsWith(prefix) && prefix.length > bestLength) {
+				best = profile;
+				bestLength = prefix.length;
+			}
+		}
+	}
+	return best;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
+const isTextMap = (value: unknown): boolean => isObject(value) && Object.values(value).every((v) => typeof v === "string");
+const isCount = (value: unknown, minimum: number): boolean => Number.isInteger(value) && (value as number) >= minimum;
+
+function unknownFields(value: Record<string, unknown>, known: string[], prefix: string, warnings: string[]) {
+	for (const key of Object.keys(value)) {
+		if (!known.includes(key)) warnings.push(`unknown field "${prefix}${key}" has no effect`);
+	}
+}
+
+export function checkProfile(value: unknown): Findings {
+	const errors: string[] = [];
+	const warnings: string[] = [];
+	if (!isObject(value)) return { errors: ["the file must have one JSON object"], warnings };
+	const wrong = (field: string, need: string) => errors.push(`"${field}" must be ${need}`);
+
+	if (typeof value.id !== "string" || value.id === "") wrong("id", "a text value");
+	if (!isTextList(value.match)) wrong("match", "a list of text values");
+	if (value.kind !== undefined && !KINDS.includes(value.kind as string)) wrong("kind", `one of: ${KINDS.join(", ")}`);
+	if (value.thinkingLevel !== undefined && !THINKING_LEVELS.includes(value.thinkingLevel as ThinkingLevel)) wrong("thinkingLevel", `one of: ${THINKING_LEVELS.join(", ")}`);
+	for (const field of ["prompt", "subagentPrompt"]) if (value[field] !== undefined && typeof value[field] !== "string") wrong(field, "a text value");
+	for (const field of ["model", "request"]) if (value[field] !== undefined && !isObject(value[field])) wrong(field, "an object");
+	if (value.env !== undefined && !isTextMap(value.env)) wrong("env", "an object with text values");
+
+	if (value.tools !== undefined) {
+		if (!isObject(value.tools)) wrong("tools", "an object");
+		else {
+			for (const field of ["enable", "disable"]) if (value.tools[field] !== undefined && !isTextList(value.tools[field])) wrong(`tools.${field}`, "a list of tool names");
+			unknownFields(value.tools, ["enable", "disable"], "tools.", warnings);
+		}
+	}
+	if (value.budget !== undefined) {
+		if (!isObject(value.budget)) wrong("budget", "an object");
+		else {
+			const { softTurns, hardTurns } = value.budget;
+			for (const field of ["softTurns", "hardTurns"]) if (value.budget[field] !== undefined && !isCount(value.budget[field], 1)) wrong(`budget.${field}`, "a whole number, 1 or more");
+			if (isCount(softTurns, 1) && isCount(hardTurns, 1) && (hardTurns as number) <= (softTurns as number)) warnings.push('"budget.hardTurns" must be larger than "budget.softTurns", or the soft limit has no effect');
+			unknownFields(value.budget, ["softTurns", "hardTurns"], "budget.", warnings);
+		}
+	}
+	if (value.repair !== undefined) {
+		if (!isObject(value.repair)) wrong("repair", "an object");
+		else {
+			for (const field of ["toolCallAsText", "emptyResponse"]) if (value.repair[field] !== undefined && !isCount(value.repair[field], 0)) wrong(`repair.${field}`, "a whole number, 0 or more");
+			unknownFields(value.repair, ["toolCallAsText", "emptyResponse"], "repair.", warnings);
+		}
+	}
+	unknownFields(value, PROFILE_FIELDS, "", warnings);
+	return { errors, warnings };
+}
+
+export function checkConfig(value: unknown): Findings {
+	const errors: string[] = [];
+	const warnings: string[] = [];
+	if (!isObject(value)) return { errors: ["the file must have one JSON object"], warnings };
+	const wrong = (field: string, need: string) => errors.push(`"${field}" must be ${need}`);
+
+	if (typeof value.provider !== "string" || value.provider === "") wrong("provider", "a text value, for example \"internal\"");
+	if (typeof value.baseUrl !== "string" || !/^https?:\/\//.test(value.baseUrl)) wrong("baseUrl", "a URL that starts with http:// or https://");
+	for (const field of ["apiKey", "api", "log"]) if (value[field] !== undefined && typeof value[field] !== "string") wrong(field, "a text value");
+	if (value.headers !== undefined && !isTextMap(value.headers)) wrong("headers", "an object with text values");
+	if (value.compat !== undefined && !isObject(value.compat)) wrong("compat", "an object");
+	if (value.discoveryTimeoutMs !== undefined && !(typeof value.discoveryTimeoutMs === "number" && value.discoveryTimeoutMs > 0)) wrong("discoveryTimeoutMs", "a number of milliseconds, more than 0");
+	if (value.hideSkillsInSubagents !== undefined && !isTextList(value.hideSkillsInSubagents)) wrong("hideSkillsInSubagents", "a list of skill names");
+	if (value.models !== undefined) {
+		if (!isObject(value.models)) wrong("models", "an object: served model id -> pi model fields");
+		else for (const [id, fields] of Object.entries(value.models)) if (!isObject(fields)) wrong(`models.${id}`, "an object of pi model fields");
+	}
+	unknownFields(value, CONFIG_FIELDS, "", warnings);
+	return { errors, warnings };
+}
+
+export function checkAliases(value: unknown): Findings {
+	if (!isObject(value)) return { errors: ["the file must have one JSON object: served model id -> model name"], warnings: [] };
+	const errors = Object.entries(value).filter(([, target]) => typeof target !== "string").map(([id]) => `"${id}" must have a text value (the model name)`);
+	return { errors, warnings: [] };
+}

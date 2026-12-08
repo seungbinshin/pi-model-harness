@@ -1,0 +1,10 @@
+{
+  "provider": "internal",
+  "baseUrl": "http://127.0.0.1:8765/v1",
+  "apiKey": "mock-key",
+  "compat": {
+    "maxTokensField": "max_tokens",
+    "supportsStore": false
+  },
+  "log": "harness.log"
+}

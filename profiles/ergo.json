@@ -1,0 +1,30 @@
+{
+  "id": "ergo",
+  "match": [
+    "ergo"
+  ],
+  "notes": [
+    "Starting values from public sources. Confirm them with your own evaluation.",
+    "Amazon Ergo, released on 2026-12-01. No agent reports are available yet. Evaluate before you give this model a main role.",
+    "Model card: 1,048,576-token context; maximum output 131,072 tokens; temperature 1.0 and top_p 0.99; text only; the model always reasons."
+  ],
+  "model": {
+    "reasoning": true,
+    "input": [
+      "text"
+    ],
+    "contextWindow": 1048576,
+    "maxTokens": 32768,
+    "samplingParams": {
+      "temperature": 1.0,
+      "top_p": 0.99
+    }
+  },
+  "repair": {
+    "toolCallAsText": 1,
+    "emptyResponse": 1
+  },
+  "env": {
+    "HEXAHARNESS_PROFILE": "guided"
+  }
+}

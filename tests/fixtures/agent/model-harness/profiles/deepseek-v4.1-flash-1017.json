@@ -1,0 +1,10 @@
+{
+  "id": "deepseek-v4.1-flash-1017",
+  "match": ["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash"],
+  "model": { "reasoning": true, "input": ["text"], "contextWindow": 1000000, "maxTokens": 32768 },
+  "thinkingLevel": "high",
+  "tools": { "enable": ["parallel_execute"], "disable": [] },
+  "prompt": "Send one tool call in each reply. For independent calls, use parallel_execute. Stop when the completion check passes.",
+  "request": { "parallel_tool_calls": false },
+  "budget": { "softTurns": 3, "hardTurns": 6 }
+}

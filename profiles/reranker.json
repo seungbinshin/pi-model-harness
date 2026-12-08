@@ -1,0 +1,10 @@
+{
+  "id": "reranker",
+  "kind": "reranker",
+  "match": [
+    "bge-reranker"
+  ],
+  "notes": [
+    "Rerankers are not chat models. The extension does not put them in the pi model list."
+  ]
+}

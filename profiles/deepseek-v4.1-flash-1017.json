@@ -1,0 +1,47 @@
+{
+  "id": "deepseek-v4.1-flash-1017",
+  "match": [
+    "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash"
+  ],
+  "notes": [
+    "Starting values from public sources. Confirm them with your own evaluation.",
+    "Model card: 1M-token context; temperature 1.0; top_p 0.95 or 1.0; the reasoning effort is a number from 1 to 100.",
+    "If your endpoint needs a numeric effort, add \"reasoning_effort\": 100 to \"request\".",
+    "Known issue: parallel tool calls are not stable. Thus parallel_tool_calls is false and parallel_execute is enabled.",
+    "Known issue: verification can continue with no stop (33 to 50 turns for a one-field edit). Thus a turn budget is set."
+  ],
+  "model": {
+    "reasoning": true,
+    "input": [
+      "text"
+    ],
+    "contextWindow": 1000000,
+    "maxTokens": 32768,
+    "samplingParams": {
+      "temperature": 1.0,
+      "top_p": 0.95
+    }
+  },
+  "thinkingLevel": "high",
+  "tools": {
+    "enable": [
+      "parallel_execute"
+    ]
+  },
+  "prompt": "Send one tool call in each reply. When two or more tool calls do not depend on each other, put them in one parallel_execute call. Before you start, state the completion check in one line. When the completion check passes, stop: do not run more checks.",
+  "request": {
+    "parallel_tool_calls": false
+  },
+  "budget": {
+    "softTurns": 15,
+    "hardTurns": 40
+  },
+  "repair": {
+    "toolCallAsText": 1,
+    "emptyResponse": 1
+  },
+  "env": {
+    "HEXAHARNESS_PROFILE": "guided"
+  }
+}

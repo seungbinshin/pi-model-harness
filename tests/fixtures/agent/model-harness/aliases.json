@@ -1,0 +1,9 @@
+{
+  "big-latest": "Kimi-K3.1-Pro",
+  "llm-latest": "DeepSeek-V4.1-Flash-1017",
+  "medium-latest": "DeepSeek-V4.1-Flash-1017",
+  "small-latest": "Qwen3.6-35B-A3B",
+  "vision-latest": "Qwen3.6-35B-A3B",
+  "extra-latest": "Kimi-K3.1-Pro",
+  "opaque-latest": "Ergo"
+}
