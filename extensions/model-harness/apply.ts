@@ -1,6 +1,6 @@
 /**
  * Functions that apply a profile to this pi process: the process depth, the active tools and the environment variables.
- * The tool records let the extension find the base tools again after /reload, --continue, /resume, a fork and tree navigation.
+ * The tool records let the extension undo its changes of the tools after /reload, --continue, /resume, a fork and tree navigation.
  * This file has no pi import. Node.js can load it directly (tests and scripts).
  */
 import type { Profile } from "./profile.ts";
@@ -78,12 +78,21 @@ export function recordsOf(entries: ReadonlyArray<{ type: string; customType?: st
 }
 
 /**
- * The base tools for these active tools: the base of the first record whose applied list has the same names as the active tools.
- * With no such record: the active tools. Then pi built the list, or a person changed it.
+ * The tools before the extension changed them. record: what the extension set last (undefined: nothing).
+ * The changes of the record are undone: a tool that the record added (in applied, not in base) is removed,
+ * and a tool that the record removed (in base, not in applied) is put back. Every other difference stays:
+ * a tool that pi or a person added stays, and a tool of the base that a person removed stays removed.
+ * Result: the tools of record.base that the record removed or that are active, in the order of record.base;
+ * then the active tools that are not in record.base and that the record did not add, in their order.
  */
-export function restoreBase(active: string[], records: ToolRecord[]): string[] {
-	const record = records.find((r) => sameTools(r.applied, active));
-	return [...(record ? record.base : active)];
+export function restoreBase(active: string[], record: ToolRecord | undefined): string[] {
+	if (!record) return [...active];
+	const base = new Set(record.base);
+	const applied = new Set(record.applied);
+	const on = new Set(active);
+	const kept = record.base.filter((t) => on.has(t) || !applied.has(t)); // active, or removed by the record: put back
+	const others = active.filter((t) => !base.has(t) && !applied.has(t)); // a tool that the record added is not in this list
+	return [...new Set([...kept, ...others])];
 }
 
 /** Sets the environment variables of the profile, and removes the variables that the earlier profile set. */

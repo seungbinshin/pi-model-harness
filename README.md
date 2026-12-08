@@ -107,7 +107,7 @@ npm test
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-44 passed, 0 failed, 1 skipped
+46 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -241,7 +241,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `45 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
+기대 결과: `47 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
 
 ### 9단계. 결과 기록
 
@@ -333,7 +333,8 @@ L0  순정 pi                에이전트 루프, 도구, 세션, 서브에이�
 | pi 이벤트 | 확장이 하는 일 |
 |---|---|
 | 확장 로드 (pi 시작, `/new`, `/resume`, `/fork`, `/reload`) | 설정을 읽고 점검한다. 모델 목록을 요청한다(기본 3초 제한). provider와 채팅 모델을 등록한다 |
-| `session_start`, `session_tree`, `model_select` | 현재 모델의 프로필을 적용한다: 도구 목록, thinking level, 환경 변수, 상태줄. `session_start`와 `session_tree`에서는 먼저 [기본 도구](#기본-도구)를 찾는다. 모델이 그대로여도 다시 적용한다 |
+| `session_start`, `model_select` | 현재 모델의 프로필을 적용한다: 도구 목록, thinking level, 환경 변수, 상태줄. `session_start`에서는 먼저 [기본 도구](#기본-도구)를 되찾는다. 모델이 그대로여도 다시 적용한다 |
+| `session_tree` | [기본 도구](#기본-도구)를 되찾고, 현재 프로필의 도구 목록을 다시 설정한다. thinking level과 환경 변수는 그대로 둔다 |
 | `before_agent_start` | 프로필의 `prompt`를 시스템 프롬프트의 `model_harness` 섹션에 넣는다. 횟수를 0으로 되돌린다. 도구 기록이 바뀌었으면 세션에 쓴다 |
 | `before_provider_request` | 프로필의 `request` 필드를 요청에 합친다. `dropRequestFields`의 필드를 뺀다 |
 | `provider_stream_event` | 응답의 `model` 이름을 본다. 프로필이 다른 모델로 바뀌었으면 다음 실행부터 새 프로필을 쓴다 |
@@ -349,13 +350,16 @@ pi는 켜진 도구 목록을 그대로 두거나 복원한다. `/reload`는 켜
 이 목록에는 앞 프로필이 바꾼 내용이 들어 있다. 그래서 확장은 자기가 한 일을 기록한다: 기본 도구와, 자기가 설정한 목록.
 기록은 프로세스 안에 두고, 세션에도 쓴다. 세션의 기록은 사용자 정의 항목(`customType`: `model-harness-tools`)이다. 모델에게 보내지 않는다.
 
-세션이 시작하거나 트리를 이동하면 켜진 도구를 기록과 비교한다.
+세션이 시작하거나 트리를 이동하면 확장은 켜진 도구에서 기록의 변경을 되돌린다. 그 결과가 기본 도구다.
 
-- 켜진 도구가 확장이 설정한 목록과 같으면 그 기록의 기본 도구를 쓴다. 목록의 순서는 보지 않는다.
-- 같은 기록이 없으면 켜진 도구가 기본 도구다. pi가 새로 만든 목록이거나 사람이 바꾼 목록이다.
+- 기록이 더한 도구는 뺀다. 기록이 뺀 도구는 다시 넣는다.
+- 다른 차이는 그대로 둔다. pi나 사람이 더한 도구는 남는다. 사람이 뺀 도구는 빠진 채로 남는다.
+- `/reload` 뒤에는 이 프로세스의 기록을 쓴다. 이 기록이 없으면 세션의 기록을 쓴다. 다른 경우에는 세션 브랜치의 가장 새 기록을 쓴다. 이 프로세스의 기록은 다른 세션의 것일 수 있기 때문이다.
+- 명령줄에 도구 플래그(`--tools`, `--no-builtin-tools` 등)가 있으면 세션의 기록을 쓰지 않는다. 플래그가 이 프로세스의 도구를 정한다. 플래그 없이 쓴 기록이 플래그가 끈 도구를 다시 켜면 안 된다.
 
+트리를 이동해도 모델은 그대로다. 그래서 현재 프로필의 도구 목록만 다시 설정한다. 사람이 고른 thinking level과 환경 변수는 그대로 둔다.
 세션에는 기록이 바뀔 때만 쓴다. 프로필이 도구를 바꾸지 않는 세션에는 항목이 생기지 않는다.
-사람이 손으로 바꾼 도구 목록은 다음 세션 시작 때 새 기본 도구가 된다. 같은 세션 안에서는 다음 모델 선택이 그 세션의 기본 도구에서 다시 계산한다.
+같은 세션 안에서 사람이 손으로 바꾼 내용은 다음 모델 선택 때 없어진다. 확장은 그 세션의 기본 도구에서 다시 계산한다.
 이전 버전이 만든 세션에는 기록이 없다. 그런 세션을 이어가면 켜진 도구가 기본 도구다.
 
 ### 모델 목록 요청이 실패할 때
@@ -445,7 +449,7 @@ pi는 출력 한도(`max_tokens`)를 요청마다 컨텍스트 창에 맞춰 줄
 | `kind` | `chat`(기본), `embedding`, `reranker`. 채팅 모델이 아니면 pi 모델 목록에 넣지 않는다 |
 | `notes` | 사람이 읽는 메모. 확장은 쓰지 않는다 |
 | `model` | pi 모델 필드: `reasoning`, `input`, `contextWindow`, `maxTokens`, `samplingParams`, `thinkingLevelMap`, `compat` 등 |
-| `thinkingLevel` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. 모델을 고를 때, 세션이 시작할 때, 트리를 이동할 때 설정한다. 그 사이에 손으로 바꾼 값은 유지된다 |
+| `thinkingLevel` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. 모델을 고를 때와 세션이 시작할 때(`/reload` 포함) 설정한다. 그 사이에 손으로 바꾼 값은 유지된다. 트리를 이동해도 유지된다 |
 | `tools.enable` | 켤 도구. 명령줄에 도구 플래그(`--tools`, `--no-tools` 등)가 있으면 켜지 않는다. 이때 명령줄이 켠 도구는 `tools.disable`에 없으면 남는다(예: `--tools read,parallel_execute`의 `parallel_execute`) |
 | `tools.disable` | 끌 도구 |
 | `prompt` | 시스템 프롬프트의 `model_harness` 섹션에 넣을 글. 한 줄이고 `.md`로 끝나는 값(대소문자 무관)은 파일 경로다. 그 파일의 글을 쓴다. 경로에 공백이 있어도 된다. 상대 경로는 프로필 파일이 있는 폴더 기준이다. 그래서 프롬프트 글은 `.md`로 끝나면 안 된다 |
@@ -590,7 +594,7 @@ node scripts/probe-endpoint.mjs [옵션]
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 69개 + 통합 검사 45개
+npm test                    # 단위 테스트 69개 + 통합 검사 47개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -634,7 +638,8 @@ npm run lint                # 구문 검사
 | T7, T7b | 텍스트로 온 도구 호출 복구. 복구 횟수 한도 |
 | T8 | 서브에이전트에는 `subagent` 도구와 HexaHarness 스킬이 없음 |
 | T9, T19 | 복원한 세션에 프로필 적용. 같은 프로세스의 새 세션에서 역할과 도구가 유지됨 |
-| T9b, T19b, T19c | 앞 프로필이 바꾼 도구가 남지 않음: 다른 모델로 이어간 세션(`--continue`), `/reload` 뒤, 트리 이동 뒤. `T19b`는 pi의 `reload-runtime.ts` 예제를, `T19c`는 검사용 명령(`tests/fixtures/extensions/tree-back.ts`)을 쓴다 |
+| T9b, T9c, T9d | 이어간 세션(`--continue`)에서 다른 모델이 자기 프로필의 도구를 받음. pi가 다시 켠 확장 도구(pi의 `reload-runtime.ts` 예제의 `reload_runtime`)가 있어도 같음. 명령줄 도구 플래그가 세션 기록보다 우선 |
+| T19b, T19c | `/reload` 뒤와 트리 이동 뒤에 앞 프로필이 바꾼 도구가 남지 않음. 트리 이동 뒤에도 사람이 고른 thinking level이 남음. `T19b`는 `reload-runtime.ts` 예제를, `T19c`는 검사용 명령(`tests/fixtures/extensions/tree-back.ts`)을 쓴다 |
 | T10 | 빈 응답 복구 |
 | T11 | `/harness` 출력 |
 | T12, T17 | `config.json`이 없는 경우. 오류가 있는 경우 |
@@ -646,7 +651,7 @@ npm run lint                # 구문 검사
 | T21 | 번들 프롬프트 파일의 글이 요청에 들어감 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 37개다.
+`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 40개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -658,8 +663,8 @@ npm run lint                # 구문 검사
 | 항목 | 결과 |
 |---|---|
 | 단위 테스트 | 69개 통과 |
-| 통합 검사 | 45개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 44개 통과, `T6` 건너뜀 |
-| 변이 검사 | 37개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 통합 검사 | 47개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 46개 통과, `T6` 건너뜀 |
+| 변이 검사 | 40개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 
@@ -670,7 +675,7 @@ npm run lint                # 구문 검사
 - macOS와 Windows에서의 실행. Windows용 동작(pi를 셸 없이 시작, pi 패키지 탐색, 설정 파일의 BOM과 UTF-16)은 Linux에서 단위 테스트와 `T20`으로 확인했다.
 - pi의 `openai-responses` API. 검사는 `openai-completions`만 쓴다.
 - 터미널 UI의 화면 표시. 알림과 상태줄은 RPC 프로토콜의 메시지로 확인했다.
-- `/resume`과 `/fork` 뒤의 도구 복원. 이 경우를 실행하는 검사는 없다. `--continue`(`T9b`), `/reload`(`T19b`), 트리 이동(`T19c`)과 같은 함수를 쓴다.
+- `/resume`과 `/fork` 뒤의 도구 복원. 이 경우를 실행하는 검사는 없다. `--continue`(`T9b`)와 같은 규칙으로 세션 브랜치의 가장 새 기록을 되돌린다.
 
 ## 한계
 
@@ -681,7 +686,6 @@ npm run lint                # 구문 검사
 - 서브에이전트 지원은 pi의 `subagent` 예제(별도 프로세스) 기준이다. 한 프로세스 안에서 서브에이전트를 실행하는 확장은 대상이 아니다.
 - `parallel_execute`는 호출 8개까지 받는다. 중첩할 수 없다.
 - 모델 목록은 확장을 로드할 때마다 요청한다. 엔드포인트가 응답하지 않으면 `/new`가 `discoveryTimeoutMs`만큼 늦어진다.
-- 프로필이 등록 때 켜지는 확장 도구(예: `subagent`)를 끄면 [기본 도구](#기본-도구)를 찾지 못할 수 있다. pi는 `/reload` 때, 그리고 그 도구를 한 번도 요청에 넣지 않은 세션을 복원할 때 그 도구를 다시 켠다. 그러면 켜진 도구가 기록과 달라서 켜진 도구가 기본 도구가 된다. 이 프로필이 바꾼 다른 도구(예: 끈 `write`)는 다른 모델로 바꾼 뒤에도 남는다. 확장 도구만 끄는 프로필(예: 번들 `qwen3.6-35b-a3b`)은 결과가 맞다.
 - 프로필은 pi의 스킬이나 `AGENTS.md`를 바꾸지 않는다. 시스템 프롬프트에 섹션 1개를 더할 뿐이다.
 
 ## 문제 해결
@@ -692,7 +696,7 @@ npm run lint                # 구문 검사
 | `The mock endpoint stopped at start` 또는 `stopped at its first request` | 모의 엔드포인트 프로세스가 끝났다 | 메시지 아래의 프로세스 출력이 원인이다 |
 | `The mock endpoint listens on port N, but a request ... failed` | 이 컴퓨터의 보안 프로그램이나 프록시 설정이 `127.0.0.1` 연결을 막는다 | 괄호 안의 오류를 본다. 보안 프로그램의 차단 기록을 확인한다 |
 | `The pi package was not found` 또는 `pi did not start` | 검사 실행기가 pi 패키지를 찾지 못했다 | `PI_PACKAGE_DIR`에 pi 패키지 폴더를 준다 |
-| `npm test`에서 `T2`, `T8`, `T19b`가 `SKIP`이다 | pi 패키지의 예제(`subagent`, `reload-runtime.ts`)를 찾지 못했다 | `PI_PACKAGE_DIR=<pi 패키지 폴더>`를 준다 |
+| `npm test`에서 `T2`, `T8`, `T9c`, `T19b`가 `SKIP`이다 | pi 패키지의 예제(`subagent`, `reload-runtime.ts`)를 찾지 못했다 | `PI_PACKAGE_DIR=<pi 패키지 폴더>`를 준다 |
 | `pi --list-models internal`에 아무것도 없다 | `config.json`이 없거나 오류가 있다 | `pi -p --model internal/x hi`를 실행한다. 오류가 있으면 stderr에 `model-harness:` 줄이 나온다. 줄이 없으면 파일 위치를 확인한다 |
 | 일부 별칭이 모델 목록에 없다 | 엔드포인트가 그 별칭을 목록에 주지 않는다 | `aliases.json`에 그 id를 쓴다 |
 | 상태줄이 `harness: _default`다. 또는 stderr에 `model-harness: no profile for`가 나온다 | 이름이 어느 프로필과도 맞지 않는다 | `/harness`에서 `model:` 줄을 본다. `aliases.json`에 id를 쓰거나 프로필의 `match`에 접두사를 더한다 |

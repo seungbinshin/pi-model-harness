@@ -47,10 +47,13 @@ const MUTATIONS = [
 	{ fail: ["T3d"], what: "the environment variables of the earlier profile are not removed", file: "extensions/model-harness/apply.ts", find: "for (const name of state.exported) delete env[name];", put: "" },
 	{ fail: ["T21"], what: "a prompt that names an .md file is not read", file: "extensions/model-harness/profile.ts", find: "if (named === undefined || !PROMPT_FILE.test(named)) continue;", put: "continue;" },
 	{ fail: ["T5c"], what: "noteReported always gives false, so a changed alias target does not apply the profile again", file: "extensions/model-harness/resolve.ts", find: "return next.id !== before.id;", put: "return false;" },
-	{ fail: ["T19b"], what: "the base tools are not restored from the record of this process", find: "restoreBase(pi.getActiveTools(), state.lastTools ? [state.lastTools, ...records] : records)", put: "restoreBase(pi.getActiveTools(), records)" },
-	{ fail: ["T9b"], what: "the base tools are not restored from the session records", find: "baseTools = findBase(sessionRecords(ctx));", put: "baseTools = findBase([]);" },
+	{ fail: ["T19b"], what: "the base tools are not restored from the record of this process", find: "if (reload && state.lastTools) return state.lastTools;", put: "" },
+	{ fail: ["T9b"], what: "the base tools are not restored from the session records", find: "return sessionRecord(ctx);", put: "return undefined;" },
 	{ fail: ["T9b"], what: "the tool record is not written to the session", find: "pi.appendEntry(TOOL_RECORD_TYPE, last);", put: "" },
-	{ fail: ["T19c"], what: "the profile is not applied again after tree navigation", find: 'pi.on("session_tree", (_event, ctx) => restart(ctx, "session_tree"));', put: "" },
+	{ fail: ["T19c"], what: "the tools are not set again after tree navigation", find: 'if (active && ctx.model) logApply("session_tree", ctx.model, active, setTools(active, baseTools));', put: "" },
+	{ fail: ["T9b"], what: "the tools that the record removed are not put back", file: "extensions/model-harness/apply.ts", find: "record.base.filter((t) => on.has(t) || !applied.has(t))", put: "record.base.filter((t) => on.has(t))" },
+	{ fail: ["T19b"], what: "the tools that the record added are not removed", file: "extensions/model-harness/apply.ts", find: "active.filter((t) => !base.has(t) && !applied.has(t))", put: "active.filter((t) => !base.has(t))" },
+	{ fail: ["T9d"], what: "a session record is used with a command-line tool flag", find: "if (cliRestrictsTools) return undefined;", put: "" },
 ];
 
 const only = process.argv.slice(2).map(Number);

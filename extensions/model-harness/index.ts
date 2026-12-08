@@ -3,7 +3,8 @@
  *
  * One process is one pi session (a main session or a subagent).
  *   1. Startup: read the served model list, map each served id (alias) to a profile, register the provider.
- *   2. session_start / session_tree / model_select: apply the profile of ctx.model (tools, thinking level, environment).
+ *   2. session_start / model_select: apply the profile of ctx.model (tools, thinking level, environment).
+ *      session_tree: set the tools of the profile again.
  *   3. before_agent_start: put the profile prompt into its own system prompt section.
  *   4. before_provider_request: merge request fields (the key is the model id in the payload).
  *   5. provider_stream_event: find a changed alias target from the model name in the response.
@@ -145,9 +146,9 @@ export default async function (pi: ExtensionAPI) {
 	// 2. Apply the profile of the selected model.
 	// The profile changes the tools relative to the base tools: the tools that pi and the person selected.
 	// pi keeps the active tools at /reload, and gives a session with a transcript the tools of its last request
-	// (--continue, /resume, a fork, tree navigation). These lists can hold the changes of an earlier profile.
+	// (--continue, /resume, a fork, tree navigation). These lists hold the changes of the profile that set them.
 	// Thus the extension records what it set (state.lastTools in this process, a custom entry in the session),
-	// and finds the base tools from these records.
+	// and undoes the record on the active tools when a session starts or tree navigation changes the branch.
 	let active: Profile | undefined;
 	let activeFor = "";
 	let baseTools: string[] | undefined;
@@ -157,33 +158,49 @@ export default async function (pi: ExtensionAPI) {
 	const profileOfModel = (provider: string, id: string): Profile =>
 		cfg && provider === cfg.provider ? resolver.profileFor(id) : (matchProfile(profiles, id) ?? fallback);
 
-	/** The tool records of the current session branch, newest first. */
-	const sessionRecords = (ctx: ExtensionContext): ToolRecord[] => {
+	/** The newest tool record of the current session branch: the record of the last request of the branch. */
+	const sessionRecord = (ctx: ExtensionContext): ToolRecord | undefined => {
 		try {
-			return recordsOf(ctx.sessionManager.getBranch());
+			return recordsOf(ctx.sessionManager.getBranch())[0];
 		} catch {
-			return []; // A session problem must not stop pi. Without a record, the active tools are the base.
+			return undefined; // A session problem must not stop pi. Without a record, the active tools are the base.
 		}
 	};
-	/** The base tools for the active tools. The record of this process comes first. */
-	const findBase = (records: ToolRecord[]) => restoreBase(pi.getActiveTools(), state.lastTools ? [state.lastTools, ...records] : records);
+	/**
+	 * The record to undo on the active tools. After a reload, pi kept the list that the extension set in this process.
+	 * Otherwise pi built or restored the list from the session, and the record of this process can be of another session.
+	 * With a command-line tool flag, the flags define the tools of this process: a session record is not used.
+	 */
+	const recordFor = (ctx: ExtensionContext, reload: boolean): ToolRecord | undefined => {
+		if (reload && state.lastTools) return state.lastTools;
+		if (cliRestrictsTools) return undefined;
+		return sessionRecord(ctx);
+	};
+
+	/** Sets the tools of a profile on the base tools, and records what the extension set. */
+	const setTools = (profile: Profile, base: string[]): string[] => {
+		const tools = computeTools({ baseTools: base, knownTools: pi.getAllTools().map((t) => t.name), profile, role, cliRestrictsTools });
+		pi.setActiveTools(tools);
+		state.lastTools = { base, applied: tools };
+		return tools;
+	};
+	const logApply = (why: string, m: { provider: string; id: string }, profile: Profile, tools: string[]) =>
+		log({ event: "apply", why, model: `${m.provider}/${m.id}`, underlying: cfg && m.provider === cfg.provider ? resolver.underlying(m.id) : m.id, profile: profile.id, tools });
 
 	const apply = (ctx: ExtensionContext, why: string) => {
 		const m = ctx.model;
 		if (!m) return;
 		const key = `${m.provider}/${m.id}`;
 		if (key === activeFor) return;
-		baseTools ??= findBase([]); // before a session_start event: without the session records
+		baseTools ??= pi.getActiveTools(); // before a session_start event, the active tools are the base
 		active = profileOfModel(m.provider, m.id);
 		activeFor = key;
 		const ours = cfg !== undefined && m.provider === cfg.provider;
-		const tools = computeTools({ baseTools, knownTools: pi.getAllTools().map((t) => t.name), profile: active, role, cliRestrictsTools });
-		pi.setActiveTools(tools);
-		state.lastTools = { base: baseTools, applied: tools };
-		// The thinking level is set one time for each model selection, session start and tree navigation. A later manual change stays until then.
+		const tools = setTools(active, baseTools);
+		// The thinking level is set one time for each model selection and session start. A later manual change stays until then.
 		if (active.thinkingLevel) pi.setThinkingLevel(active.thinkingLevel);
 		exportEnv(active, state);
-		log({ event: "apply", why, model: key, underlying: ours ? resolver.underlying(m.id) : m.id, profile: active.id, tools });
+		logApply(why, m, active, tools);
 		const noProfile = active.id === "_default" && ours ? `model-harness: no profile for ${resolver.underlying(m.id)}. pi runs with its default behavior.` : "";
 		// Without a UI (print or json mode), stderr is the only place that a person or a script can see.
 		if (noProfile && !ctx.hasUI && role === "main") console.error(noProfile);
@@ -201,22 +218,26 @@ export default async function (pi: ExtensionAPI) {
 		}
 	};
 
-	// A session starts (every reason), or tree navigation changes the branch: pi has set the active tools.
-	// Find the base tools again, and apply the profile again, also when the model did not change.
-	const restart = (ctx: ExtensionContext, why: string) => {
-		baseTools = findBase(sessionRecords(ctx));
+	// A session starts (every reason): pi kept or restored the active tools. Undo the record on them,
+	// then apply the profile again, also when the model did not change.
+	pi.on("session_start", (event, ctx) => {
+		baseTools = restoreBase(pi.getActiveTools(), recordFor(ctx, event.reason === "reload"));
 		activeFor = "";
-		apply(ctx, why);
-	};
-	pi.on("session_start", (event, ctx) => restart(ctx, `session_start:${event.reason}`));
-	pi.on("session_tree", (_event, ctx) => restart(ctx, "session_tree"));
+		apply(ctx, `session_start:${event.reason}`);
+	});
+	// Tree navigation: pi gave the session the tools of the last request on the new branch. The model did not change:
+	// set the tools of the active profile again. The thinking level that the person set and the environment stay.
+	pi.on("session_tree", (_event, ctx) => {
+		baseTools = restoreBase(pi.getActiveTools(), recordFor(ctx, false));
+		if (active && ctx.model) logApply("session_tree", ctx.model, active, setTools(active, baseTools));
+	});
 	pi.on("model_select", (event, ctx) => apply(ctx, `model_select:${event.source}`));
 
 	/** Writes state.lastTools to the session when the newest record of the branch is different. */
 	const recordTools = (ctx: ExtensionContext) => {
 		const last = state.lastTools;
 		if (!last) return;
-		const newest = sessionRecords(ctx)[0];
+		const newest = sessionRecord(ctx);
 		if (newest && sameTools(newest.base, last.base) && sameTools(newest.applied, last.applied)) return; // the session has this record
 		if (!newest && sameTools(last.base, last.applied)) return; // the profiles changed no tool: the session gets no entry
 		try {

@@ -49,26 +49,30 @@ test("sameTools: the two lists have the same names, in any order", () => {
 	assert.equal(sameTools([], []), true);
 });
 
-const r1 = { base: ["read", "write", "bash"], applied: ["read", "bash"] }; // a profile that disables write
-const r2 = { base: ["read", "write", "bash"], applied: ["read", "write", "bash", "parallel_execute"] }; // a profile that enables parallel_execute
+const B = ["read", "bash", "edit", "write", "subagent"];
+const off = { base: B, applied: ["read", "bash", "edit"] }; // a profile that disables write and subagent
+const on = { base: B, applied: [...B, "parallel_execute"] }; // a profile that enables parallel_execute
 
-test("restoreBase gives the base of the newest record that set the active tools; with no such record, the active tools", () => {
-	assert.deepEqual(restoreBase(["bash", "read"], [r2, r1]), ["read", "write", "bash"]); // the active tools are the list that r1 set
-	assert.deepEqual(restoreBase(["read", "write", "bash"], [r2, r1]), ["read", "write", "bash"]); // no record has this list: pi built it
-	assert.deepEqual(restoreBase(["read"], []), ["read"]);
-	assert.deepEqual(restoreBase(["read", "bash"], [{ base: ["read", "bash", "ls"], applied: ["bash", "read"] }, r1]), ["read", "bash", "ls"]); // the newest record wins
+test("restoreBase undoes the record: a tool that it added is removed, a tool that it removed is put back, and other changes stay", () => {
+	assert.deepEqual(restoreBase(["read", "bash", "edit"], off), B); // the list that the extension set
+	assert.deepEqual(restoreBase(["read", "bash", "edit", "subagent"], off), B); // pi activated subagent again
+	assert.deepEqual(restoreBase([...B, "parallel_execute"], on), B); // a tool that the record added is removed
+	assert.deepEqual(restoreBase(B, on), B); // the added tool is not active: nothing to remove
+	assert.deepEqual(restoreBase(["read", "edit", "new_tool"], off), ["read", "edit", "write", "subagent", "new_tool"]); // a person removed bash, and new_tool came: both stay; the order of the base stays
+	assert.deepEqual(restoreBase(B, { base: B, applied: B }), B); // a record with no change
+	assert.deepEqual(restoreBase(["read"], undefined), ["read"]); // no record
 });
 
 test("recordsOf gives the tool records of the session entries, newest first, and skips other entries and data of the wrong form", () => {
 	const entries = [
 		{ type: "message" },
-		{ type: "custom", customType: "model-harness-tools", data: r1 },
-		{ type: "custom", customType: "other", data: r2 },
+		{ type: "custom", customType: "model-harness-tools", data: off },
+		{ type: "custom", customType: "other", data: on },
 		{ type: "custom", customType: "model-harness-tools", data: { base: "read", applied: [] } }, // wrong form
 		{ type: "custom", customType: "model-harness-tools" }, // no data
-		{ type: "custom", customType: "model-harness-tools", data: r2 },
+		{ type: "custom", customType: "model-harness-tools", data: on },
 	];
-	assert.deepEqual(recordsOf(entries), [r2, r1]);
+	assert.deepEqual(recordsOf(entries), [on, off]);
 });
 
 test("exportEnv sets the variables of the profile and removes the variables of the earlier profile", () => {

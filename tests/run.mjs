@@ -10,7 +10,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { closedPort, startMock } from "./lib/mock-process.mjs";
@@ -70,12 +70,26 @@ if (hexa) {
 	symlinkSync(resolvePath(hexa), join(agentDir, "skills", "hexaharness"), process.platform === "win32" ? "junction" : "dir");
 }
 const NO_SUBAGENT = "pi's bundled subagent example was not found. Set PI_PACKAGE_DIR to the folder of the installed pi package.";
-// The command /reload-runtime comes from pi's bundled example reload-runtime.ts. A check copies it unchanged.
+// pi's bundled example reload-runtime.ts gives the command /reload-runtime and the tool reload_runtime, which pi activates by default.
+// A check copies it unchanged.
 const reloadExample = piPackage ? join(piPackage.dir, "examples", "extensions", "reload-runtime.ts") : "";
 const hasReload = reloadExample !== "" && existsSync(reloadExample);
 const NO_RELOAD = "pi's bundled reload-runtime example was not found. Set PI_PACKAGE_DIR to the folder of the installed pi package.";
-/** An agent directory whose user profile for Qwen3.6 disables write. The other models get their bundled profiles. */
-const qwenWithoutWriteAgent = (name) => makeAgent(name, { profiles: { "qwen3.6-35b-a3b.json": { id: "qwen3.6-35b-a3b", match: ["qwen3.6-35b-a3b"], tools: { disable: ["write"] } } } });
+/** An agent directory whose user profile for Qwen3.6 disables these tools. The other models get their bundled profiles. */
+const qwenAgent = (name, disable) => makeAgent(name, { profiles: { "qwen3.6-35b-a3b.json": { id: "qwen3.6-35b-a3b", match: ["qwen3.6-35b-a3b"], tools: { disable } } } });
+/** Copies an extension file into the extensions folder of an agent directory. */
+const addExtension = (dir, file) => {
+	mkdirSync(join(dir, "extensions"), { recursive: true });
+	cpSync(file, join(dir, "extensions", basename(file)));
+	return dir;
+};
+/** A new, empty session directory. */
+const newSessionDir = (name) => {
+	const dir = join(temp, name);
+	rmSync(dir, { force: true, recursive: true });
+	mkdirSync(dir, { recursive: true });
+	return dir;
+};
 const hasTool = (request, tool) => !!request?.tools.includes(tool);
 
 const jsonl = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -488,18 +502,43 @@ test("T9", () => {
 });
 
 test("T9b", () => {
-	// pi gives a continued session the tools of its last request. The extension finds the base tools in its session record.
+	// pi gives a continued session the tools of its last request. The extension undoes its session record on them.
 	reset();
-	const dir = qwenWithoutWriteAgent("agent-tools-continue");
-	const s = join(temp, "sessions-tools");
-	rmSync(s, { force: true, recursive: true });
-	mkdirSync(s, { recursive: true });
+	const dir = qwenAgent("agent-tools-continue", ["write"]);
+	const s = newSessionDir("sessions-t9b");
 	pi(["-p", "--session-dir", s, "--model", "internal/small-latest", "one"], dir);
 	pi(["-p", "--session-dir", s, "--continue", "--model", "internal/big-latest", "two"], dir);
 	pi(["-p", "--session-dir", s, "--continue", "--model", "internal/small-latest", "three"], dir);
 	const req = requests();
 	check("T9b", "continued session with another model gets the tools of its own profile", req.length === 3 && !hasTool(req[0], "write") && hasTool(req[1], "write") && !hasTool(req[2], "write"),
 		`requests=${req.length} models=${req.map((r) => r.model)} write=${req.map((r) => hasTool(r, "write"))}`);
+});
+
+test("T9c", () => {
+	// pi activates reload_runtime again when it restores the session: the branch never named the tool.
+	const name = "a tool that pi activates again does not hide the record";
+	if (!hasReload) return check("T9c", name, null, NO_RELOAD);
+	reset();
+	const dir = addExtension(qwenAgent("agent-tools-continue-reload", ["write", "reload_runtime"]), reloadExample);
+	const s = newSessionDir("sessions-t9c");
+	pi(["-p", "--session-dir", s, "--model", "internal/small-latest", "one"], dir);
+	pi(["-p", "--session-dir", s, "--continue", "--model", "internal/big-latest", "two"], dir);
+	const req = requests();
+	const both = (r) => hasTool(r, "write") && hasTool(r, "reload_runtime");
+	check("T9c", name, req.length === 2 && !hasTool(req[0], "write") && !hasTool(req[0], "reload_runtime") && both(req[1]),
+		`requests=${req.length} models=${req.map((r) => r.model)} write=${req.map((r) => hasTool(r, "write"))} reload_runtime=${req.map((r) => hasTool(r, "reload_runtime"))}`);
+});
+
+test("T9d", () => {
+	// --no-builtin-tools: the built-in tools are registered but not active. A record from a run without the flag must not put write back.
+	reset();
+	const dir = qwenAgent("agent-tools-continue-flag", ["write"]);
+	const s = newSessionDir("sessions-t9d");
+	pi(["-p", "--session-dir", s, "--model", "internal/small-latest", "one"], dir);
+	pi(["-p", "--session-dir", s, "--continue", "--no-builtin-tools", "--model", "internal/big-latest", "two"], dir);
+	const req = requests();
+	check("T9d", "a command-line tool flag wins over the session record", req.length === 2 && !hasTool(req[1], "write"),
+		`requests=${req.length} models=${req.map((r) => r.model)} tools=${req.map((r) => r.tools.join("+") || "none").join(" ")}`);
 });
 
 test("T10", () => {
@@ -622,16 +661,14 @@ test("T19", async () => {
 });
 
 test("T19b", async () => {
-	// /reload loads the extension again and keeps the active tools.
+	// /reload loads the extension again and keeps the active tools. It also activates reload_runtime again.
 	const name = "after a reload, the tools of the earlier profile do not stay";
 	if (!hasReload) return check("T19b", name, null, NO_RELOAD);
 	reset();
-	const dir = qwenWithoutWriteAgent("agent-tools-reload");
-	mkdirSync(join(dir, "extensions"), { recursive: true });
-	cpSync(reloadExample, join(dir, "extensions", "reload-runtime.ts"));
+	const dir = addExtension(qwenAgent("agent-tools-reload", ["write", "reload_runtime"]), reloadExample);
 	await rpc("big-latest", async (s) => {
 		await s.prompt("one");
-		await s.setModel("small-latest"); // this profile disables write
+		await s.setModel("small-latest"); // this profile disables write and reload_runtime
 		await s.reload();
 		await s.setModel("big-latest");
 		await s.prompt("two");
@@ -642,26 +679,27 @@ test("T19b", async () => {
 		await s.prompt("four");
 	}, dir);
 	const req = requests();
-	check("T19b", name, req.length === 4 && hasTool(req[0], "write") && hasTool(req[1], "write") && hasTool(req[2], "parallel_execute") && hasTool(req[3], "write") && !hasTool(req[3], "parallel_execute"),
-		`requests=${req.length} models=${req.map((r) => r.model)} write=${req.map((r) => hasTool(r, "write"))} parallel_execute=${req.map((r) => hasTool(r, "parallel_execute"))}`);
+	const both = (r) => hasTool(r, "write") && hasTool(r, "reload_runtime");
+	check("T19b", name, req.length === 4 && both(req[0]) && both(req[1]) && hasTool(req[2], "parallel_execute") && hasTool(req[3], "write") && !hasTool(req[3], "parallel_execute"),
+		`requests=${req.length} models=${req.map((r) => r.model)} write=${req.map((r) => hasTool(r, "write"))} reload_runtime=${req.map((r) => hasTool(r, "reload_runtime"))} parallel_execute=${req.map((r) => hasTool(r, "parallel_execute"))}`);
 });
 
 test("T19c", async () => {
-	// Tree navigation: pi gives the session the tools of the last request on the new branch.
+	// Tree navigation: pi gives the session the tools of the last request on the new branch. The model does not change.
 	reset();
-	const dir = qwenWithoutWriteAgent("agent-tools-tree");
-	mkdirSync(join(dir, "extensions"), { recursive: true });
-	cpSync(join(root, "tests", "fixtures", "extensions", "tree-back.ts"), join(dir, "extensions", "tree-back.ts"));
+	const dir = addExtension(qwenAgent("agent-tools-tree", ["write"]), join(root, "tests", "fixtures", "extensions", "tree-back.ts"));
 	await rpc("small-latest", async (s) => {
 		await s.prompt("one"); // this profile disables write
 		await s.setModel("big-latest");
 		await s.prompt("two");
+		await s.setThinking("low"); // the person changes the thinking level of the profile (high)
 		await s.treeBack(); // back to the reply of "one"
 		await s.prompt("three");
 	}, dir);
 	const req = requests();
-	check("T19c", "after tree navigation, the tools of the earlier profile do not stay", req.length === 3 && !hasTool(req[0], "write") && hasTool(req[1], "write") && hasTool(req[2], "write"),
-		`requests=${req.length} models=${req.map((r) => r.model)} write=${req.map((r) => hasTool(r, "write"))}`);
+	check("T19c", "after tree navigation, the tools of the earlier profile do not stay, and the thinking level of the person stays",
+		req.length === 3 && !hasTool(req[0], "write") && hasTool(req[1], "write") && hasTool(req[2], "write") && req[2].params.reasoning_effort === "low",
+		`requests=${req.length} models=${req.map((r) => r.model)} write=${req.map((r) => hasTool(r, "write"))} reasoning_effort=${req.map((r) => r.params.reasoning_effort)}`);
 });
 
 test("T20", () => {
