@@ -4,10 +4,24 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, matchProfile, normalizeModelName, processState } from "../../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, checkProfile, decodeText, matchProfile, normalizeModelName, processState } from "../../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const valid = { id: "a", match: ["a"] };
+
+test("decodeText reads UTF-8 text, with or without a byte order mark", () => {
+	const text = '{"provider":"internal","note":"\uD55C\uAE00"}';
+	assert.equal(decodeText(Buffer.from(text, "utf8")), text);
+	assert.equal(decodeText(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, "utf8")])), text);
+});
+
+test("decodeText reads UTF-16 text with a byte order mark, as Windows PowerShell writes it", () => {
+	const text = '{"provider":"internal","note":"\uD55C\uAE00"}';
+	const littleEndian = Buffer.from(text, "utf16le");
+	assert.equal(decodeText(Buffer.concat([Buffer.from([0xff, 0xfe]), littleEndian])), text);
+	const bigEndian = Buffer.from(littleEndian).swap16();
+	assert.equal(decodeText(Buffer.concat([Buffer.from([0xfe, 0xff]), bigEndian])), text);
+});
 
 test("processState gives depth 0 to the first pi process and depth 1 to a pi process that it starts", () => {
 	const env: Record<string, string | undefined> = {};

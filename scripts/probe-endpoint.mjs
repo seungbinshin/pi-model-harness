@@ -18,7 +18,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, matchProfile, normalizeModelName } from "../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, checkProfile, decodeText, matchProfile, normalizeModelName } from "../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -33,7 +33,7 @@ const configPath = resolvePath(option("--config") ?? join(agentDir, "model-harne
 const userDir = dirname(configPath);
 const readJson = (path) => {
 	try {
-		return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+		return existsSync(path) ? JSON.parse(decodeText(readFileSync(path))) : undefined;
 	} catch {
 		return undefined;
 	}

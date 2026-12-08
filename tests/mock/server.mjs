@@ -1,4 +1,5 @@
 // Mock OpenAI-compatible endpoint for the tests. It stands in for an internal model endpoint.
+// MOCK_PORT is the port. Without it, or with 0, the system selects a free port. The first output line is "mock on <port>".
 // - GET  /v1/models            served ids + "root" (underlying model), read from mapping.json on every call
 // - POST /v1/chat/completions  scripted answers (SSE when "stream" is true, JSON if not)
 // State directory (MOCK_STATE_DIR, default: this directory):
@@ -19,7 +20,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const state = process.env.MOCK_STATE_DIR ?? here;
 const LOG = join(state, "requests.jsonl");
-const port = Number(process.env.MOCK_PORT ?? 8765);
+const port = Number(process.env.MOCK_PORT || 0);
 const rejected = (process.env.MOCK_REJECT ?? "").split(",").filter(Boolean);
 const strict = (process.env.MOCK_STRICT ?? "").split(",").filter(Boolean);
 const mapping = () => JSON.parse(readFileSync(join(state, "mapping.json"), "utf8"));
@@ -44,7 +45,7 @@ function script(body, { sys, tools, hasToolResult, lastUser, msgs, upstream }) {
 	if (!hasToolResult && /CHECKER/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "checker", task: "HEXAPROFILE" });
 	if (!hasToolResult && /DELEGATE/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "vision", task: "Describe diagram.png" });
 	if (!hasToolResult && /PARALLELBAD/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "no_such_tool", args: {} }, { tool: "bash", args: { command: "echo GOOD" } }] });
-	if (!hasToolResult && /PARALLEL/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "bash", args: { command: "sleep 1; echo A" } }, { tool: "bash", args: { command: "sleep 1; echo B" } }] });
+	if (!hasToolResult && /PARALLEL/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "bash", args: { command: "sleep 2; echo A" } }, { tool: "bash", args: { command: "sleep 2; echo B" } }] });
 	if (!hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash")) return call("bash", { command: "echo check" });
 	if (hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash") && !/HARNESS-BUDGET-REACHED/.test(JSON.stringify(msgs.slice(-2)))) return call("bash", { command: "echo check-again" });
 	// Scripts for scripts/probe-endpoint.mjs
@@ -129,4 +130,6 @@ createServer((req, res) => {
 	}
 	res.writeHead(404);
 	res.end();
-}).listen(port, "127.0.0.1", () => console.log(`mock on ${port}`));
+}).listen(port, "127.0.0.1", function () {
+	console.log(`mock on ${this.address().port}`);
+});

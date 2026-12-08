@@ -19,18 +19,19 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 1. [하는 일](#하는-일)
 2. [요구 사항](#요구-사항)
 3. [사내 테스트 절차](#사내-테스트-절차)
-4. [동작 방식](#동작-방식)
-5. [설정 참조](#설정-참조)
-6. [번들 프로필](#번들-프로필)
-7. [`/harness` 명령과 로그](#harness-명령과-로그)
-8. [서브에이전트](#서브에이전트)
-9. [HexaHarness 연결](#hexaharness-연결)
-10. [엔드포인트 조사 스크립트](#엔드포인트-조사-스크립트)
-11. [테스트](#테스트)
-12. [검증 범위](#검증-범위)
-13. [한계](#한계)
-14. [문제 해결](#문제-해결)
-15. [저장소 구조](#저장소-구조)
+4. [Windows에서](#windows에서)
+5. [동작 방식](#동작-방식)
+6. [설정 참조](#설정-참조)
+7. [번들 프로필](#번들-프로필)
+8. [`/harness` 명령과 로그](#harness-명령과-로그)
+9. [서브에이전트](#서브에이전트)
+10. [HexaHarness 연결](#hexaharness-연결)
+11. [엔드포인트 조사 스크립트](#엔드포인트-조사-스크립트)
+12. [테스트](#테스트)
+13. [검증 범위](#검증-범위)
+14. [한계](#한계)
+15. [문제 해결](#문제-해결)
+16. [저장소 구조](#저장소-구조)
 
 ## 하는 일
 
@@ -53,12 +54,15 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 - pi 1.8.0. 이 버전에서 검증했다. 더 낮은 버전은 검증하지 않았다.
 - OpenAI 호환 chat completions 엔드포인트
 - 선택: HexaHarness 1.1.0과 Python 3.12 이상
+- Windows: Git for Windows. pi가 `bash` 도구에 Git Bash를 쓴다.
 
 이 패키지는 설치할 때 npm 레지스트리에서 받는 것이 없다.
 
 ## 사내 테스트 절차
 
 순서대로 진행한다. 각 단계에 기대 결과가 있다. 결과가 다르면 [문제 해결](#문제-해결)을 본다.
+
+명령은 bash 기준이다. Windows PowerShell의 명령은 [Windows에서](#windows에서)에 있다.
 
 ### 1단계. pi 설치
 
@@ -99,13 +103,15 @@ npm test
 기대 결과:
 
 ```
-# pass 17
+# pass 34
 # fail 0
+pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-34 passed, 0 failed, 1 skipped
+35 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
+실패하면 출력 전체를 보관한다. 첫 줄들이 원인을 말한다: pi를 시작한 방법, 모의 엔드포인트가 시작하지 못한 이유.
 
 ### 4단계. 설정 파일 작성
 
@@ -235,7 +241,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `35 passed, 0 failed, 0 skipped`. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
+기대 결과: `36 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
 
 ### 9단계. 결과 기록
 
@@ -244,6 +250,51 @@ HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaha
 - `endpoint-facts.md`: 엔드포인트의 사실. API 키와 주소가 없다.
 - `/harness` 출력: 해석 결과와 설정 문제.
 - `harness.log`: 모델 id, 프로필 id, 횟수만 있다. 프롬프트, 코드, 도구 출력은 없다.
+
+## Windows에서
+
+확장은 플랫폼에 따른 코드가 없다. 검사 실행기는 Windows에서도 같은 방식으로 동작하도록 만들었다. pi를 `node`와 pi 스크립트로 시작하고, 모의 엔드포인트는 빈 포트를 쓴다.
+**Windows에서 실행해서 검증하지는 않았다.** 실패하면 출력 전체가 원인을 찾는 자료다.
+
+Git Bash에서는 위 절차의 bash 명령을 그대로 쓴다. PowerShell에서는 아래 명령을 쓴다.
+
+```powershell
+# 3단계: 설치 확인
+cd pi-model-harness
+npm test
+
+# 4단계: 설정 파일
+$dir = "$env:USERPROFILE\.pi\agent\model-harness"
+New-Item -ItemType Directory -Force $dir | Out-Null
+Copy-Item examples\config.example.json "$dir\config.json"
+notepad "$dir\config.json"
+$env:INTERNAL_LLM_API_KEY = "<키>"          # 이 창에서만 유효하다
+
+# 5단계: 엔드포인트 조사
+node scripts\probe-endpoint.mjs
+Copy-Item examples\aliases.example.json "$dir\aliases.json"
+
+# 6단계: 적용 확인
+pi --list-models internal
+pi --model internal/<서빙 id>
+
+# 7단계: 서브에이전트 예제
+$piPkg = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.pi\agent\extensions\subagent", "$env:USERPROFILE\.pi\agent\agents" | Out-Null
+Copy-Item "$piPkg\examples\extensions\subagent\index.ts", "$piPkg\examples\extensions\subagent\agents.ts" "$env:USERPROFILE\.pi\agent\extensions\subagent\"
+Copy-Item examples\agents\*.md "$env:USERPROFILE\.pi\agent\agents\"
+
+# 로그 확인
+Select-String -Path "$dir\harness.log" -Pattern '"event":"apply"' | Select-Object -Last 4
+```
+
+Windows에서 알아둘 것:
+
+- 설정 폴더는 `%USERPROFILE%\.pi\agent\model-harness`다.
+- 메모장이나 PowerShell로 만든 JSON 파일은 BOM이 붙거나 UTF-16일 수 있다. 확장과 조사 스크립트는 이런 파일을 읽는다.
+- 검사 실행기가 pi 패키지를 찾지 못하면 `PI_PACKAGE_DIR`을 준다: `$env:PI_PACKAGE_DIR = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"`.
+- 검사 `T4a`, `T4b`, `T4c`, `T4d`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
+- `T6`은 `HEXA_SKILL_DIR`을 줄 때만 실행된다. bash에 `python3` 명령이 없으면 주지 않는다.
 
 ## 동작 방식
 
@@ -512,7 +563,7 @@ node scripts/probe-endpoint.mjs [옵션]
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 17개 + 통합 검사 35개
+npm test                    # 단위 테스트 34개 + 통합 검사 36개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -520,15 +571,17 @@ npm run lint                # 구문 검사
 
 통합 검사는 순정 pi, 이 패키지, 모의 엔드포인트(`tests/mock/server.mjs`)를 함께 실행한다. 실제 모델을 호출하지 않는다.
 실행 중에 생기는 파일은 모두 임시 폴더에 둔다. 저장소의 파일을 바꾸지 않는다.
+모의 엔드포인트는 시스템이 고른 빈 포트를 쓴다. pi는 `node`와 pi 스크립트로 시작한다. 셸을 쓰지 않으므로 Windows의 `pi.cmd`와 무관하다.
+단위 테스트는 pi 없이 실행된다. 모의 엔드포인트의 시작도 단위 테스트가 확인한다.
 
 환경 변수:
 
 | 변수 | 내용 |
 |---|---|
 | `HEXA_SKILL_DIR` | `hexaharness/skills/hexaharness` 경로. `T6`과 `T8`의 스킬 부분을 실행한다 |
-| `PI_BIN` | pi 명령. 기본값은 `pi` |
-| `PI_PACKAGE_DIR` | 설치된 pi 패키지 폴더. 자동으로 찾지 못할 때 쓴다(`subagent` 예제의 위치) |
-| `MOCK_PORT` | 모의 엔드포인트의 포트. 기본값은 8765. 그다음 번호의 포트도 쓴다 |
+| `PI_PACKAGE_DIR` | 설치된 pi 패키지 폴더. 자동으로 찾지 못할 때 준다. 자동 탐색: `npm root -g`, `pi` 명령의 위치 |
+| `PI_BIN` | 다른 pi를 검사할 때 준다: pi 스크립트(`.js`) 또는 실행 파일. Windows에서 `.cmd`는 쓸 수 없다 |
+| `MOCK_PORT` | 모의 엔드포인트의 포트. 기본값은 빈 포트 자동 선택 |
 | `PI_TEST_TIMEOUT_MS` | pi 실행 1회의 제한 시간. 기본값은 120000 |
 | `KEEP_TEST_DIR=1` | 임시 폴더를 지우지 않고 경로를 출력한다 |
 
@@ -556,10 +609,11 @@ npm run lint                # 구문 검사
 | T13 | 임베딩과 리랭커는 pi 모델 목록에 없음 |
 | T14, T15 | 엔드포인트의 컨텍스트 한계 반영. `config.json`의 `models` 값이 프로필 값을 대체 |
 | T16 | 오류가 있는 프로필 파일은 쓰지 않고 문제를 보여줌 |
+| T20 | BOM이 있거나 UTF-16인 설정 파일을 읽음 (Windows 도구가 만드는 파일) |
 | T18 | 엔드포인트가 거부하는 요청 필드를 뺌 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 25개다.
+`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 26개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 
 ## 검증 범위
@@ -568,9 +622,9 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 17개 통과 |
-| 통합 검사 | 35개 통과 (`HEXA_SKILL_DIR` 설정 시) |
-| 변이 검사 | 25개 항목 모두 감지 |
+| 단위 테스트 | 34개 통과 |
+| 통합 검사 | 36개 통과 (`HEXA_SKILL_DIR` 설정 시) |
+| 변이 검사 | 26개 항목 모두 감지 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 
@@ -578,7 +632,7 @@ npm run lint                # 구문 검사
 
 - **실제 모델.** 모든 검사는 모의 엔드포인트의 정해진 응답을 쓴다. 프로필 값이 실제 모델의 성능을 올리는지는 측정하지 않았다.
 - 실제 사내 엔드포인트의 응답 형식. 조사 스크립트가 이 차이를 찾는다.
-- macOS와 Windows.
+- macOS와 Windows에서의 실행. Windows용 동작(pi를 셸 없이 시작, pi 패키지 탐색, 설정 파일의 BOM과 UTF-16)은 Linux에서 단위 테스트와 `T20`으로 확인했다.
 - pi의 `openai-responses` API. 검사는 `openai-completions`만 쓴다.
 - 터미널 UI의 화면 표시. 알림과 상태줄은 RPC 프로토콜의 메시지로 확인했다.
 
@@ -597,7 +651,10 @@ npm run lint                # 구문 검사
 
 | 증상 | 원인 | 조치 |
 |---|---|---|
-| `npm test`가 `The mock endpoint did not start`로 끝난다 | 포트 8765를 다른 프로그램이 쓴다 | `MOCK_PORT=<빈 포트> npm test` |
+| `The mock endpoint did not start: port N is in use` | `MOCK_PORT`로 준 포트를 다른 프로그램이 쓴다 | `MOCK_PORT`를 지운다. 빈 포트를 자동으로 고른다 |
+| `The mock endpoint stopped at start` 또는 `stopped at its first request` | 모의 엔드포인트 프로세스가 끝났다 | 메시지 아래의 프로세스 출력이 원인이다 |
+| `The mock endpoint listens on port N, but a request ... failed` | 이 컴퓨터의 보안 프로그램이나 프록시 설정이 `127.0.0.1` 연결을 막는다 | 괄호 안의 오류를 본다. 보안 프로그램의 차단 기록을 확인한다 |
+| `The pi package was not found` 또는 `pi did not start` | 검사 실행기가 pi 패키지를 찾지 못했다 | `PI_PACKAGE_DIR`에 pi 패키지 폴더를 준다 |
 | `npm test`에서 `T2`, `T8`이 `SKIP`이다 | pi 패키지의 `subagent` 예제를 찾지 못했다 | `PI_PACKAGE_DIR=<pi 패키지 폴더>`를 준다 |
 | `pi --list-models internal`에 아무것도 없다 | `config.json`이 없거나 오류가 있다 | `pi -p --model internal/x hi`를 실행한다. 오류가 있으면 stderr에 `model-harness:` 줄이 나온다. 줄이 없으면 파일 위치를 확인한다 |
 | 일부 별칭이 모델 목록에 없다 | 엔드포인트가 그 별칭을 목록에 주지 않는다 | `aliases.json`에 그 id를 쓴다 |
@@ -622,6 +679,7 @@ scripts/probe-endpoint.mjs            엔드포인트 조사
 scripts/lint.mjs                      구문 검사
 tests/unit/                           단위 테스트
 tests/run.mjs                         통합 검사
+tests/lib/                            검사 실행기의 부품: 모의 엔드포인트 시작, pi 시작 방법
 tests/mutation.mjs                    변이 검사
 tests/mock/server.mjs                 모의 엔드포인트
 tests/fixtures/agent/                 검사용 pi 에이전트 폴더

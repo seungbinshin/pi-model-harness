@@ -71,6 +71,18 @@ const KINDS = ["chat", "embedding", "reranker"];
 const PROFILE_FIELDS = ["id", "match", "kind", "notes", "model", "thinkingLevel", "tools", "prompt", "subagentPrompt", "request", "budget", "repair", "env"];
 const CONFIG_FIELDS = ["provider", "baseUrl", "apiKey", "api", "headers", "compat", "dropRequestFields", "models", "log", "discoveryTimeoutMs", "hideSkillsInSubagents"];
 
+/**
+ * The text of a settings file. Windows editors and Windows PowerShell can write a byte order mark,
+ * or UTF-16. JSON.parse refuses the mark, so it is removed here.
+ */
+export function decodeText(bytes: Uint8Array): string {
+	const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString("utf16le");
+	if (buffer[0] === 0xfe && buffer[1] === 0xff) return Buffer.from(buffer.subarray(2)).swap16().toString("utf16le");
+	if (buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) return buffer.subarray(3).toString("utf8");
+	return buffer.toString("utf8");
+}
+
 /** "moonshotai/Kimi K3.1-Pro" -> "kimi-k3.1-pro" */
 export const normalizeModelName = (name: string): string =>
 	name.toLowerCase().replace(/^.*\//, "").replace(/[\s_]+/g, "-");

@@ -20,7 +20,7 @@ import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earen
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { Config, Profile } from "./profile.ts";
-import { checkAliases, checkConfig, checkProfile, matchProfile, processState } from "./profile.ts";
+import { checkAliases, checkConfig, checkProfile, decodeText, matchProfile, processState } from "./profile.ts";
 
 type Role = "main" | "subagent";
 
@@ -43,7 +43,7 @@ const reasonOf = (error: unknown): string => {
 function readJson(path: string, problems: string[]): unknown {
 	if (!existsSync(path)) return undefined;
 	try {
-		return JSON.parse(readFileSync(path, "utf8"));
+		return JSON.parse(decodeText(readFileSync(path)));
 	} catch (error) {
 		problems.push(`${path}: not valid JSON (${(error as Error).message}). The file is not used.`);
 		return undefined;

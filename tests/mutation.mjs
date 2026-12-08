@@ -35,6 +35,7 @@ const MUTATIONS = [
 	{ fail: ["T15"], what: "config.json model fields are not applied", find: "Object.assign(definition, fromConfig);", put: "" },
 	{ fail: ["T16"], what: "a profile file with an error is used", find: "if (found.errors.length === 0) byId.set((value as Profile).id, value as Profile);", put: "byId.set((value as Profile).id, value as Profile);" },
 	{ fail: ["T18"], what: "request fields that the endpoint refuses are not dropped", find: "for (const name of drop) delete next[name];", put: "" },
+	{ fail: ["T20"], what: "a byte order mark in a settings file is not removed", find: "return JSON.parse(decodeText(readFileSync(path)));", put: 'return JSON.parse(readFileSync(path, "utf8"));' },
 	{ fail: ["T17"], what: "a config.json with an error is used", find: "if (found.errors.length === 0) cfg = rawConfig as Config;", put: "cfg = rawConfig as Config;" },
 ];
 

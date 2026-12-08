@@ -2,21 +2,22 @@
 // Usage:   node tests/run.mjs [check id ...]        example: node tests/run.mjs T2 T5c
 // Options (environment variables):
 //   HEXA_SKILL_DIR      path of hexaharness/skills/hexaharness. It enables T6 and the skill part of T8.
-//   PI_BIN              pi command (default "pi")
-//   PI_PACKAGE_DIR      installed pi package directory, when it is not found automatically (for pi's bundled subagent example)
-//   MOCK_PORT           port of the mock endpoint (default 8765)
+//   PI_PACKAGE_DIR      folder of the installed pi package, when it is not found automatically
+//   PI_BIN              another pi to test: a pi script (.js) or a program. Default: the script of the installed pi package.
+//   MOCK_PORT           port of the mock endpoint. Default: a free port that the system selects.
 //   PI_TEST_TIMEOUT_MS  time limit of one pi run (default 120000)
 //   KEEP_TEST_DIR=1     keep the temporary directory and print its path
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { closedPort, startMock } from "./lib/mock-process.mjs";
+import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PI = process.env.PI_BIN ?? "pi";
-const PORT = Number(process.env.MOCK_PORT ?? 8765);
+const PORT = Number(process.env.MOCK_PORT || 0);
 const TIMEOUT = Number(process.env.PI_TEST_TIMEOUT_MS ?? 120000);
 const hexa = process.env.HEXA_SKILL_DIR;
 const only = process.argv.slice(2);
@@ -29,8 +30,9 @@ const sessions = join(temp, "sessions");
 const mockState = join(temp, "mock");
 const agentDir = join(temp, "agent");
 const fixture = join(root, "tests", "fixtures", "agent");
-const baseUrl = `http://127.0.0.1:${PORT}/v1`;
-const baseConfig = { ...JSON.parse(readFileSync(join(fixture, "model-harness", "config.json"), "utf8")), baseUrl };
+const fixtureConfig = JSON.parse(readFileSync(join(fixture, "model-harness", "config.json"), "utf8"));
+let baseUrl = ""; // known when the mock endpoint runs
+let baseConfig = fixtureConfig;
 const originalMapping = readFileSync(join(root, "tests", "mock", "mapping.json"), "utf8");
 
 mkdirSync(work, { recursive: true });
@@ -38,43 +40,36 @@ mkdirSync(mockState);
 writeFileSync(join(mockState, "mapping.json"), originalMapping);
 cpSync(fixture, agentDir, { recursive: true });
 writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [root] }));
-writeFileSync(join(agentDir, "model-harness", "config.json"), JSON.stringify(baseConfig, null, 2));
 
 /** A second agent directory with its own model-harness files. */
 function makeAgent(name, { config = baseConfig, aliases, profiles = {} } = {}) {
 	const dir = join(temp, name);
 	mkdirSync(join(dir, "model-harness", "profiles"), { recursive: true });
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ packages: [root] }));
-	const text = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+	const text = (value) => (typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value));
 	if (config) writeFileSync(join(dir, "model-harness", "config.json"), text(config));
 	if (aliases) writeFileSync(join(dir, "model-harness", "aliases.json"), text(aliases));
 	for (const [file, content] of Object.entries(profiles)) writeFileSync(join(dir, "model-harness", "profiles", file), text(content));
 	return dir;
 }
 
-// The subagent tool is pi's own bundled example. It is copied unchanged from the installed pi package.
-function findPiPackage() {
-	const candidates = [];
-	if (process.env.PI_PACKAGE_DIR) candidates.push(process.env.PI_PACKAGE_DIR);
-	try {
-		candidates.push(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "@earendil-works", "pi-coding-agent"));
-	} catch {}
-	try {
-		const bin = realpathSync(execFileSync(process.platform === "win32" ? "where" : "which", [PI], { encoding: "utf8" }).trim().split(/\r?\n/)[0]);
-		candidates.push(join(dirname(bin), ".."), join(dirname(bin), "..", ".."));
-	} catch {}
-	return candidates.find((dir) => existsSync(join(dir, "examples", "extensions", "subagent", "index.ts")));
-}
+// pi is started as node plus the pi script, without a shell (tests/lib/pi-command.mjs says why).
 const piPackage = findPiPackage();
-if (piPackage) {
+let piCommand; // set before the first check
+
+// The subagent tool is pi's own bundled example. It is copied unchanged from the installed pi package.
+const exampleDir = piPackage ? join(piPackage.dir, "examples", "extensions", "subagent") : "";
+const hasSubagent = exampleDir !== "" && existsSync(join(exampleDir, "index.ts"));
+if (hasSubagent) {
 	mkdirSync(join(agentDir, "extensions", "subagent"), { recursive: true });
-	for (const f of ["index.ts", "agents.ts"]) cpSync(join(piPackage, "examples", "extensions", "subagent", f), join(agentDir, "extensions", "subagent", f));
+	for (const f of ["index.ts", "agents.ts"]) cpSync(join(exampleDir, f), join(agentDir, "extensions", "subagent", f));
 }
 if (hexa) {
 	mkdirSync(join(agentDir, "skills"), { recursive: true });
-	symlinkSync(hexa, join(agentDir, "skills", "hexaharness"));
+	// A junction needs no special permission on Windows.
+	symlinkSync(resolvePath(hexa), join(agentDir, "skills", "hexaharness"), process.platform === "win32" ? "junction" : "dir");
 }
-const NO_SUBAGENT = "pi's bundled subagent example was not found. Set PI_PACKAGE_DIR to the installed pi package directory.";
+const NO_SUBAGENT = "pi's bundled subagent example was not found. Set PI_PACKAGE_DIR to the folder of the installed pi package.";
 
 const jsonl = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const requests = () => jsonl(join(mockState, "requests.jsonl"));
@@ -88,17 +83,19 @@ const restoreMapping = () => writeFileSync(join(mockState, "mapping.json"), orig
 const flag = (name, content = "") => writeFileSync(join(mockState, name), content);
 const unflag = (name) => rmSync(join(mockState, name), { force: true });
 
+// The checks talk to 127.0.0.1 only. A proxy from the environment must not get these requests.
+const noProxy = [process.env.NO_PROXY ?? process.env.no_proxy, "127.0.0.1", "localhost"].filter(Boolean).join(",");
 const envFor = (dir, extra = {}) => {
-	const env = { ...process.env, PI_CODING_AGENT_DIR: dir, PI_OFFLINE: "1", ...extra };
+	const env = { ...process.env, PI_CODING_AGENT_DIR: dir, PI_OFFLINE: "1", NO_PROXY: noProxy, no_proxy: noProxy, ...extra };
 	delete env.MODEL_HARNESS_DEPTH;
 	return env;
 };
-const pi = (args, dir = agentDir, extraEnv = {}) => spawnSync(PI, args, { cwd: work, env: envFor(dir, extraEnv), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT });
+const pi = (args, dir = agentDir, extraEnv = {}) => spawnSync(piCommand.command, [...piCommand.prefix, ...args], { cwd: work, env: envFor(dir, extraEnv), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT });
 /** The rows of "pi --list-models" for the provider "internal". The output goes to a file: pi can stop before a large pipe write is complete. */
 function listModels(dir = agentDir) {
 	const file = join(temp, "list-models.txt");
 	const fd = openSync(file, "w");
-	const run = spawnSync(PI, ["--list-models"], { cwd: work, env: envFor(dir), encoding: "utf8", stdio: ["ignore", fd, "pipe"], timeout: TIMEOUT });
+	const run = spawnSync(piCommand.command, [...piCommand.prefix, "--list-models"], { cwd: work, env: envFor(dir), encoding: "utf8", stdio: ["ignore", fd, "pipe"], timeout: TIMEOUT });
 	closeSync(fd);
 	return { status: run.status, stderr: run.stderr ?? "", rows: readFileSync(file, "utf8").split("\n").filter((l) => l.startsWith("internal ")) };
 }
@@ -106,7 +103,7 @@ const print = (model, message, extra = [], dir = agentDir, extraEnv = {}) => pi(
 
 /** One pi process in RPC mode. A missing reply ends the step with an error; the checks do not wait without limit. */
 async function rpc(model, steps, dir = agentDir) {
-	const child = spawn(PI, ["--mode", "rpc", "--no-session", ...(model ? ["--model", `internal/${model}`] : [])], { cwd: work, env: envFor(dir), stdio: ["pipe", "pipe", "ignore"] });
+	const child = spawn(piCommand.command, [...piCommand.prefix, "--mode", "rpc", "--no-session", ...(model ? ["--model", `internal/${model}`] : [])], { cwd: work, env: envFor(dir), stdio: ["pipe", "pipe", "ignore"] });
 	const waiters = [];
 	const notices = [];
 	let closed = false;
@@ -203,7 +200,7 @@ test("T1c", () => {
 });
 
 test("T2", () => {
-	if (!piPackage) return check("T2", "subagent with another model gets its own profile", null, NO_SUBAGENT);
+	if (!hasSubagent) return check("T2", "subagent with another model gets its own profile", null, NO_SUBAGENT);
 	reset();
 	print("big-latest", "DELEGATE the image analysis to the vision agent");
 	const req = requests();
@@ -229,7 +226,8 @@ test("T4a", () => {
 	reset();
 	print("llm-latest", "PARALLEL run both checks");
 	const par = events("parallel_execute")[0];
-	check("T4a", "parallel_execute runs calls at the same time", par?.calls === 2 && par.ms < 1800, `calls=${par?.calls} ms=${par?.ms}`);
+	// Two commands of 2 seconds each: at the same time they end in less than 4 seconds, one after the other they do not.
+	check("T4a", "parallel_execute runs calls at the same time", par?.calls === 2 && par.ms < 3900, `calls=${par?.calls} ms=${par?.ms}`);
 });
 
 test("T4b", () => {
@@ -330,11 +328,11 @@ test("T6", () => {
 	if (!hexa) return check("T6", name, null, "set HEXA_SKILL_DIR to run");
 	reset();
 	print("big-latest", "HEXAPROFILE");
-	if (piPackage) print("big-latest", "CHECKER run");
+	if (hasSubagent) print("big-latest", "CHECKER run");
 	const outputs = requests().filter((r) => r.lastTool.includes('"profile"')).map((r) => ({ role: r.role, json: JSON.parse(r.lastTool.slice(r.lastTool.indexOf("{"), r.lastTool.lastIndexOf("}") + 1)) }));
 	const main = outputs.find((o) => o.role === "main")?.json;
 	const sub = outputs.find((o) => o.role === "subagent")?.json;
-	check("T6", name, main?.modules.join() === "verify,review" && (!piPackage || sub?.modules.join() === "plan,repair,verify,review"), `main=${main?.modules} subagent=${piPackage ? sub?.modules : "not run"}`);
+	check("T6", name, main?.modules.join() === "verify,review" && (!hasSubagent || sub?.modules.join() === "plan,repair,verify,review"), `main=${main?.modules} subagent=${hasSubagent ? sub?.modules : "not run"}`);
 });
 
 test("T7", () => {
@@ -355,7 +353,7 @@ test("T7b", () => {
 
 test("T8", () => {
 	const name = `subagent has no subagent tool${hexa ? " and no HexaHarness skill" : ""}`;
-	if (!piPackage) return check("T8", name, null, NO_SUBAGENT);
+	if (!hasSubagent) return check("T8", name, null, NO_SUBAGENT);
 	reset();
 	print("big-latest", "PLAIN delegate");
 	const req = requests();
@@ -488,9 +486,29 @@ test("T19", async () => {
 		await s.prompt("two");
 	});
 	const req = requests();
-	const toolsOk = !piPackage || (!req[0]?.tools.includes("subagent") && req[1]?.tools.includes("subagent"));
+	const toolsOk = !hasSubagent || (!req[0]?.tools.includes("subagent") && req[1]?.tools.includes("subagent"));
 	check("T19", "new session in the same process: the role stays main and the tools of the earlier profile do not stay", req.length === 2 && req[0].role === "main" && req[1].role === "main" && req[1].marker === "kimi-k3.1-pro" && toolsOk,
 		`requests=${req.length} roles=${req.map((r) => r.role)} profiles=${req.map((r) => r.marker)} subagentTool=${req.map((r) => r.tools.includes("subagent"))}`);
+});
+
+test("T20", () => {
+	// Windows editors and Windows PowerShell can write a byte order mark, or UTF-16.
+	reset();
+	const withMark = (value) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify(value), "utf8")]);
+	const utf16 = (value) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(JSON.stringify(value), "utf16le")]);
+	const dir = makeAgent("agent-windows-files", {
+		config: withMark(baseConfig),
+		aliases: utf16({ "win-latest": "Kimi-K3.1-Pro" }),
+		profiles: { "kimi-k3.1-pro.json": withMark({ id: "kimi-k3.1-pro", match: ["kimi-k3.1-pro"], prompt: "USER-PROFILE-TEXT" }) },
+	});
+	const run = print("win-latest", "hello", [], dir);
+	const req = requests();
+	const out = join(temp, "facts-windows-files.md");
+	const probed = spawnSync(process.execPath, [join(root, "scripts", "probe-endpoint.mjs"), "--config", join(dir, "model-harness", "config.json"), "--models", "win-latest", "--no-limit-check", "--out", out], { cwd: work, encoding: "utf8", timeout: TIMEOUT });
+	const report = existsSync(out) ? readFileSync(out, "utf8") : "";
+	check("T20", "settings files with a byte order mark or in UTF-16 are read (files that Windows tools write)",
+		req.length === 1 && req[0].model === "win-latest" && req[0].marker === "kimi-k3.1-pro" && req[0].userProfileText === true && !run.stderr.includes("model-harness") && probed.status === 0 && report.includes("| win-latest | - | - | kimi-k3.1-pro (from aliases.json) |"),
+		`requests=${req.length} profile=${req[0]?.marker} userProfileUsed=${req[0]?.userProfileText} problemsOnStderr=${run.stderr.includes("model-harness")} probeExit=${probed.status} probeReadAliases=${report.includes("kimi-k3.1-pro (from aliases.json)")}`);
 });
 
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.
@@ -530,25 +548,16 @@ test("P2", async () => {
 	mkdirSync(strictState, { recursive: true });
 	writeFileSync(join(strictState, "mapping.json"), JSON.stringify({ "big-latest": "big-latest", "small-latest": "Qwen/Qwen3.6-35B-A3B" }));
 	writeFileSync(join(strictState, "enforced-limits.json"), JSON.stringify({ "big-latest": 65536 }));
-	const strictUrl = `http://127.0.0.1:${PORT + 1}/v1`;
-	const second = spawn(process.execPath, [join(root, "tests", "mock", "server.mjs")], {
-		env: { ...process.env, MOCK_PORT: String(PORT + 1), MOCK_STATE_DIR: strictState, MOCK_REJECT: "store,parallel_tool_calls,max_completion_tokens,stream_options,reasoning_effort", MOCK_STRICT: "null-content,tool-name" },
-		stdio: "ignore",
-	});
+	const second = await startMock({ stateDir: strictState, env: { MOCK_REJECT: "store,parallel_tool_calls,max_completion_tokens,stream_options,reasoning_effort", MOCK_STRICT: "null-content,tool-name" } });
+	const strictUrl = second.url;
 	let report = "";
 	let run;
 	try {
-		for (let i = 0; i < 50; i++) {
-			try {
-				if ((await fetch(`${strictUrl}/models`)).ok) break;
-			} catch {}
-			await new Promise((r) => setTimeout(r, 100));
-		}
 		const out = join(temp, "facts-strict.md");
 		run = probe(["--config", join(temp, "none", "config.json"), "--base-url", strictUrl, "--api-key", "$PROBE_TEST_KEY", "--models", "big-latest", "--show-url", "--out", out]);
 		report = existsSync(out) ? readFileSync(out, "utf8") : "";
 	} finally {
-		second.kill();
+		second.stop();
 	}
 	const big = section(report, "big-latest");
 	const got = suggestion(report);
@@ -568,26 +577,23 @@ test("P2", async () => {
 	check("P2", "probe turns refused request fields and a context limit into config.json values", run?.status === 0 && want.every(Boolean), `exit=${run?.status} facts=${want.map((ok) => (ok ? "1" : "0")).join("")} suggestion=${JSON.stringify(got)}`);
 });
 
-test("P3", () => {
+test("P3", async () => {
 	const out = join(temp, "facts-none.md");
-	const run = probe(["--base-url", `http://127.0.0.1:${PORT + 7}/v1`, "--out", out, "--timeout", "2000"]);
+	const run = probe(["--base-url", `http://127.0.0.1:${await closedPort()}/v1`, "--out", out, "--timeout", "2000"]);
 	check("P3", "probe of an endpoint that does not answer ends with an error status and names the cause", run.status === 1 && /model list request failed/.test(run.stderr + run.stdout), `exit=${run.status} ${(run.stderr || run.stdout).trim().split("\n").pop()}`);
 });
 
-const mock = spawn(process.execPath, [join(root, "tests", "mock", "server.mjs")], { env: { ...process.env, MOCK_PORT: String(PORT), MOCK_STATE_DIR: mockState, HEXA_SKILL_DIR: hexa ?? "", MOCK_REJECT: "" }, stdio: "ignore" });
+let mock;
 let exitCode = 2;
 try {
-	let ready = false;
-	for (let i = 0; i < 50 && !ready; i++) {
-		try {
-			ready = (await fetch(`${baseUrl}/models`)).ok;
-		} catch {}
-		if (!ready) await new Promise((r) => setTimeout(r, 100));
-	}
-	if (!ready) throw new Error(`The mock endpoint did not start on port ${PORT}. If the port is in use, set MOCK_PORT to a free port.`);
-	const version = spawnSync(PI, ["--version"], { encoding: "utf8" });
-	if (version.status !== 0) throw new Error(`"${PI} --version" did not run. Install pi or set PI_BIN.`);
-	console.log(`pi ${(version.stdout || version.stderr).trim()}, node ${process.version}, mock endpoint ${baseUrl}\n`);
+	piCommand = piInvocation({ piBin: process.env.PI_BIN, piPackage });
+	const version = spawnSync(piCommand.command, [...piCommand.prefix, "--version"], { encoding: "utf8" });
+	if (version.status !== 0) throw new Error(`pi did not start (${piCommand.how}): ${version.error?.message ?? (version.stderr || version.stdout).trim()}\nInstall pi, or set PI_PACKAGE_DIR to the folder of the pi package.`);
+	mock = await startMock({ port: PORT, stateDir: mockState, env: { HEXA_SKILL_DIR: hexa ?? "", MOCK_REJECT: "", MOCK_STRICT: "" } });
+	baseUrl = mock.url;
+	baseConfig = { ...fixtureConfig, baseUrl };
+	writeFileSync(join(agentDir, "model-harness", "config.json"), JSON.stringify(baseConfig, null, 2));
+	console.log(`pi ${(version.stdout || version.stderr).trim()} (${piCommand.how}), node ${process.version}, ${process.platform}, mock endpoint ${baseUrl}\n`);
 
 	for (const c of cases) {
 		if (only.length > 0 && !c.ids.some((id) => only.includes(id))) continue;
@@ -606,8 +612,15 @@ try {
 } catch (error) {
 	console.error(error.message);
 } finally {
-	mock.kill();
+	mock?.stop();
 	if (process.env.KEEP_TEST_DIR) console.log(`test directory: ${temp}`);
-	else rmSync(temp, { force: true, recursive: true });
+	else {
+		try {
+			// On Windows a file can stay in use for a moment after its process ended.
+			rmSync(temp, { force: true, recursive: true, maxRetries: 10, retryDelay: 200 });
+		} catch (error) {
+			console.error(`The temporary directory ${temp} was not removed: ${error.message}`);
+		}
+	}
 }
 process.exit(exitCode);
