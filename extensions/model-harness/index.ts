@@ -3,7 +3,7 @@
  *
  * One process is one pi session (a main session or a subagent).
  *   1. Startup: read the served model list, map each served id (alias) to a profile, register the provider.
- *   2. session_start / model_select: apply the profile of ctx.model (tools, thinking level, environment).
+ *   2. session_start / session_tree / model_select: apply the profile of ctx.model (tools, thinking level, environment).
  *   3. before_agent_start: put the profile prompt into its own system prompt section.
  *   4. before_provider_request: merge request fields (the key is the model id in the payload).
  *   5. provider_stream_event: find a changed alias target from the model name in the response.
@@ -13,7 +13,7 @@
  * This file connects the pi events. The logic is in the modules:
  *   profile.ts   profile files, checks of the settings files, model name matching
  *   resolve.ts   the served model list, and served id -> underlying model -> profile (1, 4, 5)
- *   apply.ts     process depth, active tools, environment variables (2)
+ *   apply.ts     process depth, active tools and their records, environment variables (2)
  *   guards.ts    response repair and turn budget (6)
  *   parallel.ts  the parallel_execute tool (7)
  *
@@ -26,7 +26,8 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { computeTools, exportEnv, processState, TOOL_FLAGS } from "./apply.ts";
+import type { ToolRecord } from "./apply.ts";
+import { computeTools, exportEnv, processState, recordsOf, restoreBase, sameTools, TOOL_FLAGS, TOOL_RECORD_TYPE } from "./apply.ts";
 import { RunGuards } from "./guards.ts";
 import { registerParallelExecute } from "./parallel.ts";
 import type { Config, Profile } from "./profile.ts";
@@ -142,6 +143,11 @@ export default async function (pi: ExtensionAPI) {
 	}
 
 	// 2. Apply the profile of the selected model.
+	// The profile changes the tools relative to the base tools: the tools that pi and the person selected.
+	// pi keeps the active tools at /reload, and gives a session with a transcript the tools of its last request
+	// (--continue, /resume, a fork, tree navigation). These lists can hold the changes of an earlier profile.
+	// Thus the extension records what it set (state.lastTools in this process, a custom entry in the session),
+	// and finds the base tools from these records.
 	let active: Profile | undefined;
 	let activeFor = "";
 	let baseTools: string[] | undefined;
@@ -151,18 +157,30 @@ export default async function (pi: ExtensionAPI) {
 	const profileOfModel = (provider: string, id: string): Profile =>
 		cfg && provider === cfg.provider ? resolver.profileFor(id) : (matchProfile(profiles, id) ?? fallback);
 
+	/** The tool records of the current session branch, newest first. */
+	const sessionRecords = (ctx: ExtensionContext): ToolRecord[] => {
+		try {
+			return recordsOf(ctx.sessionManager.getBranch());
+		} catch {
+			return []; // A session problem must not stop pi. Without a record, the active tools are the base.
+		}
+	};
+	/** The base tools for the active tools. The record of this process comes first. */
+	const findBase = (records: ToolRecord[]) => restoreBase(pi.getActiveTools(), state.lastTools ? [state.lastTools, ...records] : records);
+
 	const apply = (ctx: ExtensionContext, why: string) => {
 		const m = ctx.model;
 		if (!m) return;
 		const key = `${m.provider}/${m.id}`;
 		if (key === activeFor) return;
-		baseTools ??= pi.getActiveTools();
+		baseTools ??= findBase([]); // before a session_start event: without the session records
 		active = profileOfModel(m.provider, m.id);
 		activeFor = key;
 		const ours = cfg !== undefined && m.provider === cfg.provider;
 		const tools = computeTools({ baseTools, knownTools: pi.getAllTools().map((t) => t.name), profile: active, role, cliRestrictsTools });
 		pi.setActiveTools(tools);
-		// The thinking level is set one time for each model selection. A later manual change stays.
+		state.lastTools = { base: baseTools, applied: tools };
+		// The thinking level is set one time for each model selection, session start and tree navigation. A later manual change stays until then.
 		if (active.thinkingLevel) pi.setThinkingLevel(active.thinkingLevel);
 		exportEnv(active, state);
 		log({ event: "apply", why, model: key, underlying: ours ? resolver.underlying(m.id) : m.id, profile: active.id, tools });
@@ -183,13 +201,36 @@ export default async function (pi: ExtensionAPI) {
 		}
 	};
 
-	pi.on("session_start", (event, ctx) => apply(ctx, `session_start:${event.reason}`));
+	// A session starts (every reason), or tree navigation changes the branch: pi has set the active tools.
+	// Find the base tools again, and apply the profile again, also when the model did not change.
+	const restart = (ctx: ExtensionContext, why: string) => {
+		baseTools = findBase(sessionRecords(ctx));
+		activeFor = "";
+		apply(ctx, why);
+	};
+	pi.on("session_start", (event, ctx) => restart(ctx, `session_start:${event.reason}`));
+	pi.on("session_tree", (_event, ctx) => restart(ctx, "session_tree"));
 	pi.on("model_select", (event, ctx) => apply(ctx, `model_select:${event.source}`));
+
+	/** Writes state.lastTools to the session when the newest record of the branch is different. */
+	const recordTools = (ctx: ExtensionContext) => {
+		const last = state.lastTools;
+		if (!last) return;
+		const newest = sessionRecords(ctx)[0];
+		if (newest && sameTools(newest.base, last.base) && sameTools(newest.applied, last.applied)) return; // the session has this record
+		if (!newest && sameTools(last.base, last.applied)) return; // the profiles changed no tool: the session gets no entry
+		try {
+			pi.appendEntry(TOOL_RECORD_TYPE, last);
+		} catch {
+			// A session problem must not stop pi. Without the record, the active tools are the base at the next session start.
+		}
+	};
 
 	// 3. Prompt section. Pi sends only the changed section when the profile changes.
 	const guards = new RunGuards(); // the counters of one run (6)
 	pi.on("before_agent_start", (event, ctx) => {
 		apply(ctx, "before_agent_start");
+		recordTools(ctx);
 		guards.reset();
 		const options = event.systemPromptOptions;
 		if (role === "subagent" && Array.isArray(options.skills)) {

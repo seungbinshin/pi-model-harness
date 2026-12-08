@@ -1,12 +1,23 @@
 /**
  * Functions that apply a profile to this pi process: the process depth, the active tools and the environment variables.
+ * The tool records let the extension find the base tools again after /reload, --continue, /resume, a fork and tree navigation.
  * This file has no pi import. Node.js can load it directly (tests and scripts).
  */
 import type { Profile } from "./profile.ts";
 
+/** What the extension did to the tools: the base tools, and the list that it set. */
+export interface ToolRecord {
+	base: string[];
+	applied: string[];
+}
+
+/** The customType of the session entry that holds a ToolRecord. */
+export const TOOL_RECORD_TYPE = "model-harness-tools";
+
 export interface ProcessState {
 	depth: number; // 0: a person started this pi process. 1 or more: a pi process started it (a subagent).
 	exported: string[]; // names of the environment variables that the active profile set in this process
+	lastTools?: ToolRecord; // what the extension set last in this process
 }
 
 const STATE_KEY = Symbol.for("pi-model-harness.process-state");
@@ -32,19 +43,47 @@ export function processState(env: Record<string, string | undefined> = process.e
 export const TOOL_FLAGS: string[] = ["--tools", "-t", "--no-tools", "-nt", "--exclude-tools", "-xt", "--no-builtin-tools", "-nbt"];
 
 /**
- * The active tools for a profile. baseTools: the active tools before the first profile. knownTools: every tool that pi has.
- * No name is in the list two times.
+ * The active tools for a profile. baseTools: the tools that pi and the person selected, without the changes of a profile.
+ * knownTools: every tool that pi has. No name is in the list two times.
  */
 export function computeTools(options: { baseTools: string[]; knownTools: string[]; profile: Profile; role: "main" | "subagent"; cliRestrictsTools: boolean }): string[] {
 	const { profile, cliRestrictsTools } = options;
 	const known = new Set(options.knownTools);
 	const disable = new Set(profile.tools?.disable ?? []);
 	if (options.role === "subagent") disable.add("subagent"); // one level of delegation only
-	// Command-line tool flags win: with such a flag the profile does not add tools, and parallel_execute stays when the flags give it.
-	// Without a flag, parallel_execute comes only from tools.enable: baseTools can have it from the profile of an earlier session in this process.
+	// Command-line tool flags win: with such a flag the profile does not add tools.
 	const enable = cliRestrictsTools ? [] : (profile.tools?.enable ?? []).filter((t) => known.has(t));
-	const kept = options.baseTools.filter((t) => !disable.has(t) && (cliRestrictsTools || t !== "parallel_execute"));
+	const kept = options.baseTools.filter((t) => !disable.has(t));
 	return [...new Set([...kept, ...enable])];
+}
+
+/** true when the two lists have the same names. The order does not matter. */
+export function sameTools(a: string[], b: string[]): boolean {
+	const left = new Set(a);
+	const right = new Set(b);
+	return left.size === right.size && [...left].every((t) => right.has(t));
+}
+
+const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((t) => typeof t === "string");
+
+/** The records in session entries, newest first. An entry with another customType, or with data of the wrong form, is skipped. */
+export function recordsOf(entries: ReadonlyArray<{ type: string; customType?: string; data?: unknown }>): ToolRecord[] {
+	const records: ToolRecord[] = [];
+	for (const entry of entries) {
+		if (entry.type !== "custom" || entry.customType !== TOOL_RECORD_TYPE) continue;
+		const data = entry.data as Partial<ToolRecord> | undefined;
+		if (isNameList(data?.base) && isNameList(data.applied)) records.unshift({ base: data.base, applied: data.applied });
+	}
+	return records;
+}
+
+/**
+ * The base tools for these active tools: the base of the first record whose applied list has the same names as the active tools.
+ * With no such record: the active tools. Then pi built the list, or a person changed it.
+ */
+export function restoreBase(active: string[], records: ToolRecord[]): string[] {
+	const record = records.find((r) => sameTools(r.applied, active));
+	return [...(record ? record.base : active)];
 }
 
 /** Sets the environment variables of the profile, and removes the variables that the earlier profile set. */
