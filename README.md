@@ -1,5 +1,7 @@
 # pi-model-harness
 
+Model-specific harness selecting system
+
 pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 선택한 모델에 맞는 하네스 프로필을 자동으로 적용한다.
 모델을 바꾸면 프로필도 바뀐다. 서브에이전트가 다른 모델을 쓰면 그 모델의 프로필이 적용된다.
