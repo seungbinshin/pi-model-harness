@@ -4,6 +4,7 @@
   "apiKey": "$INTERNAL_LLM_API_KEY",
   "api": "openai-completions",
   "compat": {},
+  "dropRequestFields": [],
   "log": "harness.log",
   "discoveryTimeoutMs": 3000,
   "models": {}

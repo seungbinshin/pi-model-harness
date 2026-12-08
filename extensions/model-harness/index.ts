@@ -167,7 +167,7 @@ export default async function (pi: ExtensionAPI) {
 			models: chatModels.map((id) => {
 				const profile = resolve(id);
 				const fromProfile = profile.model ?? {};
-				const fromConfig = cfg.models?.[id] ?? {};
+				const { dropRequestFields: _notAModelField, ...fromConfig } = cfg.models?.[id] ?? {};
 				const definition: Record<string, unknown> = {
 					id,
 					name: `${id} (${underlyingOf(id)})`,
@@ -281,13 +281,18 @@ export default async function (pi: ExtensionAPI) {
 	// 4. Request fields. The key is the model id in the payload, so a routed request gets the correct fields.
 	pi.on("before_provider_request", (event) => {
 		const payload = event.payload as Record<string, unknown> | undefined;
-		const servedId = typeof payload?.model === "string" ? payload.model : undefined;
-		const profile = (servedId && served.includes(servedId) ? resolve(servedId) : undefined) ?? active;
-		if (!payload || !profile?.request) return undefined;
-		const fields = { ...profile.request };
+		if (!payload) return undefined;
+		const servedId = typeof payload.model === "string" && served.includes(payload.model) ? payload.model : undefined;
+		const profile = (servedId ? resolve(servedId) : undefined) ?? active;
+		const fields = { ...(profile?.request ?? {}) };
 		// Endpoints reject tool fields in a request that has no tools.
 		if (!Array.isArray(payload.tools) || payload.tools.length === 0) for (const name of TOOL_ONLY_FIELDS) delete fields[name];
-		return { ...payload, ...fields };
+		// Fields that this deployment refuses: config.json names them for the endpoint or for one served id.
+		const drop = servedId ? [...(cfg?.dropRequestFields ?? []), ...((cfg?.models?.[servedId]?.dropRequestFields as string[] | undefined) ?? [])] : [];
+		if (Object.keys(fields).length === 0 && !drop.some((name) => name in payload)) return undefined;
+		const next = { ...payload, ...fields };
+		for (const name of drop) delete next[name];
+		return next;
 	});
 
 	// 5. Drift check: the endpoint can report the underlying model in each stream chunk.

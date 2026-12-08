@@ -96,6 +96,13 @@ test("checkConfig reports wrong types as errors and unknown fields as warnings",
 	assert.match(checkConfig({ ...base, baseURL: "x" }).warnings.join(), /"baseURL"/);
 });
 
+test("checkConfig accepts request fields to drop for the endpoint and for one served id", () => {
+	const base = { provider: "internal", baseUrl: "http://a/v1" };
+	assert.deepEqual(checkConfig({ ...base, dropRequestFields: ["store"], models: { a: { dropRequestFields: ["top_k"] } } }), { errors: [], warnings: [] });
+	assert.match(checkConfig({ ...base, dropRequestFields: "store" }).errors.join(), /"dropRequestFields"/);
+	assert.match(checkConfig({ ...base, models: { a: { dropRequestFields: "top_k" } } }).errors.join(), /"models.a.dropRequestFields"/);
+});
+
 test("checkAliases accepts a map of text values only", () => {
 	assert.deepEqual(checkAliases({ "big-latest": "Kimi-K3.1-Pro" }), { errors: [], warnings: [] });
 	assert.equal(checkAliases(["a"]).errors.length, 1);

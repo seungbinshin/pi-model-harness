@@ -4,10 +4,13 @@
 // State directory (MOCK_STATE_DIR, default: this directory):
 //   mapping.json     served id -> underlying model name
 //   limits.json      optional. served id -> context limit, reported as "max_model_len" and enforced on max tokens
+//   enforced-limits.json  optional. served id -> context limit that is enforced but not reported in the model list
 //   no-models        optional flag file: 404 on /v1/models
 //   slow-models      optional flag file: 5 s delay on /v1/models
 //   requests.jsonl   one line for each chat request      models.jsonl   one line for each model list request
 // MOCK_REJECT=field1,field2 makes the server refuse requests that have one of these fields (for the probe tests).
+// MOCK_STRICT=null-content,tool-name makes the server refuse an assistant message with null content,
+// or a tool message without a name, as some proxies do.
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,13 +21,15 @@ const state = process.env.MOCK_STATE_DIR ?? here;
 const LOG = join(state, "requests.jsonl");
 const port = Number(process.env.MOCK_PORT ?? 8765);
 const rejected = (process.env.MOCK_REJECT ?? "").split(",").filter(Boolean);
+const strict = (process.env.MOCK_STRICT ?? "").split(",").filter(Boolean);
 const mapping = () => JSON.parse(readFileSync(join(state, "mapping.json"), "utf8"));
-const limits = () => (existsSync(join(state, "limits.json")) ? JSON.parse(readFileSync(join(state, "limits.json"), "utf8")) : {});
+const optional = (name) => (existsSync(join(state, name)) ? JSON.parse(readFileSync(join(state, name), "utf8")) : {});
+const limits = () => optional("limits.json");
 const textOf = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p.text ?? "").join("") : "");
 const toolCall = (name, args, index = 0) => ({ index, id: `call_${Date.now()}_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
 /** Decide the scripted reply: { content, tool_calls, reasoning_content }. */
-function script(body, { sys, tools, hasToolResult, lastUser, msgs }) {
+function script(body, { sys, tools, hasToolResult, lastUser, msgs, upstream }) {
 	const say = (content, extra = {}) => ({ content, ...extra });
 	const call = (name, args) => ({ content: null, tool_calls: [toolCall(name, args)] });
 	const allUser = msgs.filter((m) => m.role === "user").map((m) => textOf(m.content)).join("\n");
@@ -49,7 +54,8 @@ function script(body, { sys, tools, hasToolResult, lastUser, msgs }) {
 	}
 	if (/PROBE-TOOL/.test(lastUser) && tools.includes("get_time")) return call("get_time", {});
 	const marker = (sys.match(/HARNESS-PROFILE=([\w.\-]+)/) ?? [])[1] ?? null;
-	return say(`answer from ${body.model} (profile=${marker})`);
+	// One model family of the mock gives its reasoning in a separate field, as reasoning models do.
+	return say(`answer from ${body.model} (profile=${marker})`, upstream.startsWith("moonshotai/") ? { reasoning_content: "(mock reasoning)" } : {});
 }
 
 createServer((req, res) => {
@@ -78,13 +84,22 @@ createServer((req, res) => {
 				return res.end(JSON.stringify({ error: { message: `Unrecognized request argument supplied: ${refused}`, type: "invalid_request_error" } }));
 			}
 			// As vLLM does: the request is refused when the output limit does not fit the context limit.
-			const limit = limits()[body.model];
+			const limit = { ...optional("enforced-limits.json"), ...limits() }[body.model];
 			const wanted = body.max_tokens ?? body.max_completion_tokens ?? 0;
 			if (limit && wanted >= limit) {
 				res.writeHead(400, { "content-type": "application/json" });
 				return res.end(JSON.stringify({ error: { message: `This model's maximum context length is ${limit} tokens. However, you requested ${wanted + 12} tokens (12 in the messages, ${wanted} in the completion).`, type: "BadRequestError", code: 400 } }));
 			}
 			const msgs = body.messages ?? [];
+			const broken = strict.includes("null-content") && msgs.some((m) => m.role === "assistant" && m.content === null)
+				? "messages: assistant content must be a string"
+				: strict.includes("tool-name") && msgs.some((m) => m.role === "tool" && !m.name)
+					? "messages: a tool message needs the field name"
+					: undefined;
+			if (broken) {
+				res.writeHead(400, { "content-type": "application/json" });
+				return res.end(JSON.stringify({ error: { message: broken, type: "invalid_request_error" } }));
+			}
 			const sys = msgs.filter((m) => m.role === "system" || m.role === "developer").map((m) => textOf(m.content)).join("\n");
 			const tools = (body.tools ?? []).map((t) => t.function?.name ?? t.name);
 			const hasToolResult = msgs.some((m) => m.role === "tool");
@@ -95,7 +110,7 @@ createServer((req, res) => {
 			const { messages: _m, tools: _t, ...params } = body;
 			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
 			const upstream = mapping()[body.model] ?? body.model; // a real endpoint can report the underlying model here
-			const reply = script(body, { sys, tools, hasToolResult, lastUser, msgs });
+			const reply = script(body, { sys, tools, hasToolResult, lastUser, msgs, upstream });
 			const finish = reply.tool_calls ? "tool_calls" : "stop";
 			const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 			const base = { id: "chatcmpl-mock", created: 1, model: upstream };

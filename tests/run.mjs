@@ -462,6 +462,99 @@ test("T17", () => {
 	check("T17", "config.json with an error is not used, and stderr names the cause", brokenOk && wrongTypeOk, `brokenJson: exit=${broken.status} causeOnStderr=${broken.stderr.includes("not valid JSON")}; wrongType: rows=${wrongType.rows.length} causeOnStderr=${wrongType.stderr.includes('"models.big-latest" must be')}`);
 });
 
+test("T18", () => {
+	reset();
+	const dir = makeAgent("agent-drop-fields", { config: { ...baseConfig, dropRequestFields: ["top_p"], models: { "llm-latest": { dropRequestFields: ["parallel_tool_calls"] } } } });
+	print("llm-latest", "hello", [], dir);
+	print("medium-latest", "hello", [], dir);
+	print("big-latest", "hello", [], dir);
+	const [llm, medium, big] = requests().map((r) => r.params);
+	const listed = listModels(dir).rows.some((l) => /^internal\s+llm-latest\s/.test(l));
+	check("T18", "request fields that the endpoint refuses are dropped: for every model, or for one served id", listed && llm && !("parallel_tool_calls" in llm) && medium?.parallel_tool_calls === false && big && !("top_p" in big) && big.temperature === 1,
+		`llm-latest.parallel_tool_calls=${llm?.parallel_tool_calls} medium-latest.parallel_tool_calls=${medium?.parallel_tool_calls} big-latest.top_p=${big?.top_p} big-latest.temperature=${big?.temperature} llmInModelList=${listed}`);
+});
+
+// The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.
+const probe = (args) => spawnSync(process.execPath, [join(root, "scripts", "probe-endpoint.mjs"), ...args], { cwd: work, encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, timeout: TIMEOUT });
+const suggestion = (report) => {
+	const block = report.split("## Suggested config.json values")[1]?.match(/```json\n([\s\S]*?)\n```/);
+	return block ? JSON.parse(block[1]) : undefined;
+};
+const section = (report, id) => report.split(`### ${id}\n`)[1]?.split("\n### ")[0]?.split("\n## ")[0] ?? "";
+
+test("P1", () => {
+	const out = join(temp, "facts.md");
+	const run = probe(["--out", out]); // the default configuration: <agent dir>/model-harness/config.json
+	const report = existsSync(out) ? readFileSync(out, "utf8") : "";
+	const big = section(report, "big-latest");
+	const want = [
+		report.includes("| big-latest | moonshotai/Kimi-K3.1-Pro | - | kimi-k3.1-pro |"),
+		report.includes("| mystery-latest | Mystery/Unknown-9 | - | no profile |"),
+		report.includes("| bge-m3 | BAAI/bge-m3 | - | embedding (not a chat model) |"),
+		big.includes('| basic request | ok; the reply names the model "moonshotai/Kimi-K3.1-Pro"; usage: yes; reasoning field: reasoning_content |'),
+		big.includes("| streaming | ok; usage in the stream: yes |"),
+		big.includes("| tool call | structured tool call |"),
+		big.includes("| parallel tool calls | 2 tool calls in one reply |"),
+		big.includes("| parallel_tool_calls: false | accepted; 1 tool call in one reply |"),
+		big.includes("| tool result round trip | ok |"),
+		section(report, "small-latest").includes("reasoning field: none"),
+		report.includes("medium-latest: same model as llm-latest. Not probed."),
+		JSON.stringify(suggestion(report)) === "{}",
+	];
+	check("P1", "probe reports model names, profiles, reply fields and tool call behavior of the endpoint", run.status === 0 && want.every(Boolean) && !report.includes("mock-key") && !report.includes("127.0.0.1"),
+		`exit=${run.status} facts=${want.map((ok) => (ok ? "1" : "0")).join("")} keyInReport=${report.includes("mock-key")} urlInReport=${report.includes("127.0.0.1")} ${run.stderr.trim().split("\n")[0] ?? ""}`);
+});
+
+test("P2", async () => {
+	// A second mock endpoint that is strict in the ways that real proxies are.
+	const strictState = join(temp, "mock-strict");
+	mkdirSync(strictState, { recursive: true });
+	writeFileSync(join(strictState, "mapping.json"), JSON.stringify({ "big-latest": "big-latest", "small-latest": "Qwen/Qwen3.6-35B-A3B" }));
+	writeFileSync(join(strictState, "enforced-limits.json"), JSON.stringify({ "big-latest": 65536 }));
+	const strictUrl = `http://127.0.0.1:${PORT + 1}/v1`;
+	const second = spawn(process.execPath, [join(root, "tests", "mock", "server.mjs")], {
+		env: { ...process.env, MOCK_PORT: String(PORT + 1), MOCK_STATE_DIR: strictState, MOCK_REJECT: "store,parallel_tool_calls,max_completion_tokens,stream_options,reasoning_effort", MOCK_STRICT: "null-content,tool-name" },
+		stdio: "ignore",
+	});
+	let report = "";
+	let run;
+	try {
+		for (let i = 0; i < 50; i++) {
+			try {
+				if ((await fetch(`${strictUrl}/models`)).ok) break;
+			} catch {}
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		const out = join(temp, "facts-strict.md");
+		run = probe(["--config", join(temp, "none", "config.json"), "--base-url", strictUrl, "--api-key", "$PROBE_TEST_KEY", "--models", "big-latest", "--show-url", "--out", out]);
+		report = existsSync(out) ? readFileSync(out, "utf8") : "";
+	} finally {
+		second.kill();
+	}
+	const big = section(report, "big-latest");
+	const got = suggestion(report);
+	const wantCompat = { supportsStore: false, maxTokensField: "max_tokens", supportsUsageInStreaming: false, supportsReasoningEffort: false, requiresNonNullAssistantContent: true, requiresToolResultName: true };
+	const want = [
+		JSON.stringify(Object.entries(got?.compat ?? {}).sort()) === JSON.stringify(Object.entries(wantCompat).sort()),
+		got?.models?.["big-latest"]?.contextWindow === 65536,
+		JSON.stringify(got?.dropRequestFields) === '["parallel_tool_calls"]',
+		big.includes("| store | rejected"),
+		big.includes("| parallel_tool_calls: false | rejected"),
+		big.includes('| tool result round trip | ok with "" as the assistant content and a name on the tool result |'),
+		big.includes("| very large output limit | rejected; the endpoint names the context limit 65536 |"),
+		report.includes("big-latest: the endpoint gives no model name"),
+		report.includes(strictUrl),
+		!report.includes("### small-latest"),
+	];
+	check("P2", "probe turns refused request fields and a context limit into config.json values", run?.status === 0 && want.every(Boolean), `exit=${run?.status} facts=${want.map((ok) => (ok ? "1" : "0")).join("")} suggestion=${JSON.stringify(got)}`);
+});
+
+test("P3", () => {
+	const out = join(temp, "facts-none.md");
+	const run = probe(["--base-url", `http://127.0.0.1:${PORT + 7}/v1`, "--out", out, "--timeout", "2000"]);
+	check("P3", "probe of an endpoint that does not answer ends with an error status and names the cause", run.status === 1 && /model list request failed/.test(run.stderr + run.stdout), `exit=${run.status} ${(run.stderr || run.stdout).trim().split("\n").pop()}`);
+});
+
 const mock = spawn(process.execPath, [join(root, "tests", "mock", "server.mjs")], { env: { ...process.env, MOCK_PORT: String(PORT), MOCK_STATE_DIR: mockState, HEXA_SKILL_DIR: hexa ?? "", MOCK_REJECT: "" }, stdio: "ignore" });
 let exitCode = 2;
 try {

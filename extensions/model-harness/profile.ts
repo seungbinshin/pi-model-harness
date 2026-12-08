@@ -12,7 +12,9 @@ export interface Config {
 	api?: string; // default "openai-completions"
 	headers?: Record<string, string>;
 	compat?: Record<string, unknown>; // endpoint-wide pi compat flags, merged into each model
-	models?: Record<string, Record<string, unknown>>; // per served id: pi model fields of this deployment (contextWindow, maxTokens ...)
+	dropRequestFields?: string[]; // request fields that the endpoint refuses; removed from every request to this provider
+	// Per served id: pi model fields of this deployment (contextWindow, maxTokens, compat ...), and "dropRequestFields" for this id only.
+	models?: Record<string, Record<string, unknown>>;
 	log?: string; // log file; a relative path is relative to <agent dir>/model-harness
 	discoveryTimeoutMs?: number; // default 3000
 	hideSkillsInSubagents?: string[]; // default ["hexaharness"]
@@ -43,7 +45,7 @@ export interface Findings {
 export const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const KINDS = ["chat", "embedding", "reranker"];
 const PROFILE_FIELDS = ["id", "match", "kind", "notes", "model", "thinkingLevel", "tools", "prompt", "subagentPrompt", "request", "budget", "repair", "env"];
-const CONFIG_FIELDS = ["provider", "baseUrl", "apiKey", "api", "headers", "compat", "models", "log", "discoveryTimeoutMs", "hideSkillsInSubagents"];
+const CONFIG_FIELDS = ["provider", "baseUrl", "apiKey", "api", "headers", "compat", "dropRequestFields", "models", "log", "discoveryTimeoutMs", "hideSkillsInSubagents"];
 
 /** "moonshotai/Kimi K3.1-Pro" -> "kimi-k3.1-pro" */
 export const normalizeModelName = (name: string): string =>
@@ -132,9 +134,15 @@ export function checkConfig(value: unknown): Findings {
 	if (value.compat !== undefined && !isObject(value.compat)) wrong("compat", "an object");
 	if (value.discoveryTimeoutMs !== undefined && !(typeof value.discoveryTimeoutMs === "number" && value.discoveryTimeoutMs > 0)) wrong("discoveryTimeoutMs", "a number of milliseconds, more than 0");
 	if (value.hideSkillsInSubagents !== undefined && !isTextList(value.hideSkillsInSubagents)) wrong("hideSkillsInSubagents", "a list of skill names");
+	if (value.dropRequestFields !== undefined && !isTextList(value.dropRequestFields)) wrong("dropRequestFields", "a list of request field names");
 	if (value.models !== undefined) {
 		if (!isObject(value.models)) wrong("models", "an object: served model id -> pi model fields");
-		else for (const [id, fields] of Object.entries(value.models)) if (!isObject(fields)) wrong(`models.${id}`, "an object of pi model fields");
+		else {
+			for (const [id, fields] of Object.entries(value.models)) {
+				if (!isObject(fields)) wrong(`models.${id}`, "an object of pi model fields");
+				else if (fields.dropRequestFields !== undefined && !isTextList(fields.dropRequestFields)) wrong(`models.${id}.dropRequestFields`, "a list of request field names");
+			}
+		}
 	}
 	unknownFields(value, CONFIG_FIELDS, "", warnings);
 	return { errors, warnings };
