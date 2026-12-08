@@ -206,9 +206,11 @@ export default async function (pi: ExtensionAPI) {
 		const known = new Set(pi.getAllTools().map((t) => t.name));
 		const disable = new Set(active.tools?.disable ?? []);
 		if (role === "subagent") disable.add("subagent"); // one level of delegation only
-		// Command-line tool flags win: with such a flag the profile does not add tools.
+		// Command-line tool flags win: with such a flag the profile does not add tools, and parallel_execute stays when the flags give it.
+		// Without a flag, parallel_execute comes only from tools.enable.
 		const enable = cliRestrictsTools ? [] : (active.tools?.enable ?? []).filter((t) => known.has(t));
-		const tools = [...new Set([...baseTools.filter((t) => !disable.has(t) && t !== "parallel_execute"), ...enable])];
+		const kept = baseTools.filter((t) => !disable.has(t) && (cliRestrictsTools || t !== "parallel_execute"));
+		const tools = [...new Set([...kept, ...enable])];
 		pi.setActiveTools(tools);
 		// The thinking level is set one time for each model selection. A later manual change stays.
 		if (active.thinkingLevel) pi.setThinkingLevel(active.thinkingLevel);

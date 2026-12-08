@@ -46,6 +46,7 @@ const MUTATIONS = [
 	{ fail: ["T3c"], what: "the thinking level of the profile is not set", find: "if (active.thinkingLevel) pi.setThinkingLevel(active.thinkingLevel);", put: "" },
 	{ fail: ["T3d"], what: "the environment variables of the earlier profile are not removed", find: "for (const name of state.exported) delete process.env[name];", put: "" },
 	{ fail: ["T21"], what: "a prompt that names an .md file is not read", file: "extensions/model-harness/profile.ts", find: "if (named === undefined || !PROMPT_FILE.test(named)) continue;", put: "continue;" },
+	{ fail: ["T3b"], what: "parallel_execute that the command line names is removed", find: '(cliRestrictsTools || t !== "parallel_execute")', put: 't !== "parallel_execute"' },
 ];
 
 const only = process.argv.slice(2).map(Number);

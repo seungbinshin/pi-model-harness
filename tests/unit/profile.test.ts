@@ -195,7 +195,7 @@ test("loadProfiles: a file that is not valid JSON is skipped, and the other file
 test("loadProfiles: a prompt that names an .md file becomes the text of that file", () => {
 	const dir = filesIn({
 		"p.json": { id: "p", match: ["p"], prompt: "prompts/p.md", subagentPrompt: "prompts/SUB.MD" },
-		"prompts/p.md": "﻿Line one.\r\nLine two.\r\n", // a byte order mark and CRLF line ends, as Windows tools can write them
+		"prompts/p.md": "\uFEFFLine one.\r\nLine two.\r\n", // a byte order mark and CRLF line ends, as Windows tools can write them
 		"prompts/SUB.MD": "Sub text.\n",
 		"r.json": { id: "r", match: ["r"], prompt: "prompts/with space.md" }, // a path can have spaces
 		"prompts/with space.md": "Spaced.\n",
@@ -228,6 +228,11 @@ test("loadProfiles: a prompt file that is not there or is empty makes the profil
 		assert.ok(problem.includes(value), problem);
 		assert.ok(problem.includes('Prompt text must not end in ".md"'), problem);
 	}
+	// The profile of an earlier directory stays when the later file with the same id is not used (a bundled profile stays).
+	const earlier = filesIn({ "missing.json": { id: "missing", match: ["missing"], prompt: "Earlier prompt text." } });
+	const again: string[] = [];
+	assert.equal(loadProfiles([earlier, dir], again).find((p) => p.id === "missing")?.prompt, "Earlier prompt text.");
+	assert.ok(again.some((p) => p.startsWith(join(dir, "missing.json")) && p.includes("prompts/none.md")), again.join("\n"));
 });
 
 test("loadProfiles: prompt text with a line break stays text when it ends in .md", () => {

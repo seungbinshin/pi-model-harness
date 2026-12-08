@@ -234,10 +234,16 @@ test("T3b", () => {
 	const allowList = requests();
 	reset();
 	print("llm-latest", "hello", ["--exclude-tools", "write"]);
-	const excluded = requests()[0]?.tools ?? [];
-	check("T3b", "command-line tool flags win: the profile adds no tool",
-		allowList.length === 1 && allowList[0].tools.join() === "read,ls" && requests().length === 1 && !excluded.includes("parallel_execute") && !excluded.includes("write"),
-		`--tools read,ls: requests=${allowList.length} tools=${allowList[0]?.tools}; --exclude-tools write: tools=${excluded}`);
+	const excludedRun = requests();
+	const excluded = excludedRun[0]?.tools ?? [];
+	// A tool that the command line names stays, also parallel_execute.
+	reset();
+	print("llm-latest", "hello", ["--tools", "read,parallel_execute"]);
+	const named = requests();
+	const namedTools = [...(named[0]?.tools ?? [])].sort().join();
+	check("T3b", "command-line tool flags win: the profile adds no tool, and a tool that the command line names stays",
+		allowList.length === 1 && allowList[0].tools.join() === "read,ls" && excludedRun.length === 1 && !excluded.includes("parallel_execute") && !excluded.includes("write") && named.length === 1 && namedTools === "parallel_execute,read",
+		`--tools read,ls: requests=${allowList.length} tools=${allowList[0]?.tools}; --exclude-tools write: tools=${excluded}; --tools read,parallel_execute: tools=${named[0]?.tools}`);
 });
 
 test("T3c", async () => {

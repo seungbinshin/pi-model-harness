@@ -428,7 +428,7 @@ pi는 출력 한도(`max_tokens`)를 요청마다 컨텍스트 창에 맞춰 줄
 | `notes` | 사람이 읽는 메모. 확장은 쓰지 않는다 |
 | `model` | pi 모델 필드: `reasoning`, `input`, `contextWindow`, `maxTokens`, `samplingParams`, `thinkingLevelMap`, `compat` 등 |
 | `thinkingLevel` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. 모델을 고를 때 한 번 설정한다. 그 뒤에 손으로 바꾼 값은 유지된다 |
-| `tools.enable` | 켤 도구. 명령줄에 도구 플래그(`--tools`, `--no-tools` 등)가 있으면 켜지 않는다 |
+| `tools.enable` | 켤 도구. 명령줄에 도구 플래그(`--tools`, `--no-tools` 등)가 있으면 켜지 않는다. 이때 명령줄이 켠 도구는 `tools.disable`에 없으면 남는다(예: `--tools read,parallel_execute`의 `parallel_execute`) |
 | `tools.disable` | 끌 도구 |
 | `prompt` | 시스템 프롬프트의 `model_harness` 섹션에 넣을 글. 한 줄이고 `.md`로 끝나는 값(대소문자 무관)은 파일 경로다. 그 파일의 글을 쓴다. 경로에 공백이 있어도 된다. 상대 경로는 프로필 파일이 있는 폴더 기준이다. 그래서 프롬프트 글은 `.md`로 끝나면 안 된다 |
 | `subagentPrompt` | 이 프로세스가 서브에이전트일 때 `prompt` 뒤에 붙일 글. 한 줄이고 `.md`로 끝나는 값은 `prompt`와 같이 파일 경로다 |
@@ -601,7 +601,7 @@ npm run lint                # 구문 검사
 | T1, T1b, T1c | 시작 모델에 프로필 적용. `config.json`의 compat 플래그가 요청에 반영. `"$이름"` API 키를 환경에서 읽음 |
 | T2 | 다른 모델을 쓰는 서브에이전트가 자기 모델의 프로필을 받음 |
 | T3 | 세션 중에 모델을 바꾸면 프로필이 바뀜 |
-| T3b | 명령줄의 도구 플래그가 이김: 프로필이 도구를 더하지 않음 (`--tools`, `--exclude-tools`) |
+| T3b | 명령줄의 도구 플래그가 이김: 프로필이 도구를 더하지 않음. 명령줄이 고른 도구는 남음 (`--tools`, `--exclude-tools`) |
 | T3c | 사람이 바꾼 thinking level은 다음 모델 선택까지 유지됨 |
 | T3d | 프로필의 환경 변수가 bash 도구에 전달됨. 프로필이 없는 모델로 바꾸면 지워짐 |
 | T4a, T4d, T4f | `parallel_execute`가 호출을 동시에 실행. 잘못된 항목은 오류, 나머지는 실행. 중첩된 `parallel_execute` 항목은 거부 |
@@ -627,7 +627,7 @@ npm run lint                # 구문 검사
 | T21 | 번들 프롬프트 파일의 글이 요청에 들어감 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 32개다.
+`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 33개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -640,7 +640,7 @@ npm run lint                # 구문 검사
 |---|---|
 | 단위 테스트 | 41개 통과 |
 | 통합 검사 | 42개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 41개 통과, `T6` 건너뜀 |
-| 변이 검사 | 32개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 변이 검사 | 33개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 
