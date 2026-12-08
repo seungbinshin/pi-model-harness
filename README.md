@@ -45,7 +45,7 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 | 응답 복구 | 도구 호출이 텍스트로 온 응답과 빈 응답에 다시 요청한다. 횟수 한도가 있다 |
 | 턴 예산 | 검증을 반복하는 모델을 소프트 한도와 하드 한도로 멈춘다 |
 | `parallel_execute` | 병렬 도구 호출이 불안정한 모델용 도구. 도구 호출 1개로 여러 호출을 동시에 실행한다 |
-| 설정 점검 | `config.json`, `aliases.json`, 프로필 파일의 오류를 시작할 때 찾아서 보여준다 |
+| 설정 점검 | `config.json`, `aliases.json`, 프로필 파일, 프롬프트 파일의 오류를 시작할 때 찾아서 보여준다 |
 | 엔드포인트 조사 | 스크립트가 엔드포인트의 사실을 조사하고 `config.json` 값을 제안한다 |
 
 ## 요구 사항
@@ -103,11 +103,11 @@ npm test
 기대 결과:
 
 ```
-# pass 34
+# pass 41
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-35 passed, 0 failed, 1 skipped
+41 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -241,7 +241,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `36 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
+기대 결과: `42 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
 
 ### 9단계. 결과 기록
 
@@ -292,8 +292,9 @@ Windows에서 알아둘 것:
 
 - 설정 폴더는 `%USERPROFILE%\.pi\agent\model-harness`다.
 - 메모장이나 PowerShell로 만든 JSON 파일은 BOM이 붙거나 UTF-16일 수 있다. 확장과 조사 스크립트는 이런 파일을 읽는다.
+- 프롬프트 파일(`.md`)도 BOM과 UTF-16을 읽는다. CRLF 줄 끝은 LF로 바꾼다. 그래서 git이 CRLF로 받은 파일도 같은 프롬프트가 된다.
 - 검사 실행기가 pi 패키지를 찾지 못하면 `PI_PACKAGE_DIR`을 준다: `$env:PI_PACKAGE_DIR = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"`.
-- 검사 `T4a`, `T4b`, `T4c`, `T4d`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
+- 검사 `T3d`, `T4a`, `T4b`, `T4c`, `T4d`, `T4f`, `T4g`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
 - `T6`은 `HEXA_SKILL_DIR`을 줄 때만 실행된다. bash에 `python3` 명령이 없으면 주지 않는다.
 
 ## 동작 방식
@@ -321,6 +322,7 @@ L0  순정 pi                에이전트 루프, 도구, 세션, 서브에이�
 | 3 | 서빙 id | id가 모델 이름과 같은 경우 |
 
 맞는 후보가 없으면 `_default` 프로필을 쓴다. `_default`는 아무것도 바꾸지 않는다. pi의 기본 동작이다.
+이때 경고를 낸다. UI가 있으면(터미널 UI, RPC) 알림으로 보여준다. UI가 없으면(`-p`, `--mode json`) 메인 프로세스가 stderr에 한 줄을 쓴다: `model-harness: no profile for <이름>. pi runs with its default behavior.`
 
 비교하기 전에 이름을 정규화한다: 소문자로 바꾼다. 마지막 `/` 앞을 지운다. 공백과 `_`를 `-`로 바꾼다.
 예: `moonshotai/Kimi K3.1-Pro` → `kimi-k3.1-pro`.
@@ -354,6 +356,7 @@ model-harness/
 ├── config.json        엔드포인트와 배포의 사실
 ├── aliases.json       서빙 id → 실제 모델 이름 (선택)
 ├── profiles/*.json    사용자 프로필 (선택). 같은 id의 번들 프로필을 대체한다
+├── profiles/prompts/  프로필의 prompt가 가리키는 .md 파일 (선택)
 └── harness.log        로그 (config.json의 log를 쓸 때)
 ```
 
@@ -427,8 +430,8 @@ pi는 출력 한도(`max_tokens`)를 요청마다 컨텍스트 창에 맞춰 줄
 | `thinkingLevel` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. 모델을 고를 때 한 번 설정한다. 그 뒤에 손으로 바꾼 값은 유지된다 |
 | `tools.enable` | 켤 도구. 명령줄에 도구 플래그(`--tools`, `--no-tools` 등)가 있으면 켜지 않는다 |
 | `tools.disable` | 끌 도구 |
-| `prompt` | 시스템 프롬프트의 `model_harness` 섹션에 넣을 글 |
-| `subagentPrompt` | 이 프로세스가 서브에이전트일 때 `prompt` 뒤에 붙일 글 |
+| `prompt` | 시스템 프롬프트의 `model_harness` 섹션에 넣을 글. 한 줄이고 `.md`로 끝나는 값(대소문자 무관)은 파일 경로다. 그 파일의 글을 쓴다. 경로에 공백이 있어도 된다. 상대 경로는 프로필 파일이 있는 폴더 기준이다. 그래서 프롬프트 글은 `.md`로 끝나면 안 된다 |
+| `subagentPrompt` | 이 프로세스가 서브에이전트일 때 `prompt` 뒤에 붙일 글. 한 줄이고 `.md`로 끝나는 값은 `prompt`와 같이 파일 경로다 |
 | `request` | 모든 요청에 합칠 필드. `tool_choice`와 `parallel_tool_calls`는 도구가 없는 요청에서 뺀다 |
 | `budget.softTurns` | 이 턴 수에 "검증을 멈추고 결과를 보고하라"는 지시를 1회 넣는다 |
 | `budget.hardTurns` | 이 턴 수부터 도구 호출을 막고 실행을 끝낸다. `softTurns`보다 커야 한다 |
@@ -436,12 +439,17 @@ pi는 출력 한도(`max_tokens`)를 요청마다 컨텍스트 창에 맞춰 줄
 | `repair.emptyResponse` | 도구 호출도 글도 없는 응답에 다시 요청할 최대 횟수 |
 | `env` | 이 프로세스가 실행하는 도구에 내보낼 환경 변수. 예: `HEXAHARNESS_PROFILE` |
 
+프롬프트 파일은 읽을 때 CRLF를 LF로 바꾸고 앞뒤 공백을 지운다. 줄바꿈이 있는 값은 `.md`로 끝나도 글이다.
+파일을 읽을 수 없거나 내용이 비어 있으면 그 프로필 파일을 쓰지 않는다. 원인은 `/harness`의 `problems`에 나온다.
+`.md`로 끝나는 한 줄 글도 파일 경로로 읽으므로 같은 오류가 된다. 읽지 못한 경로가 조용히 프롬프트 글이 되는 것보다 오류가 낫다.
+
 사용자 프로필은 `model-harness/profiles/`에 둔다. id가 같으면 번들 프로필을 **파일 단위로 대체**한다. 값을 합치지 않는다.
-그래서 번들 파일을 복사한 다음 고친다.
+그래서 번들 파일을 복사한 다음 고친다. 번들 프로필의 `prompt`는 `prompts/<프로필 id>.md`를 가리킨다. 그래서 프롬프트 파일도 같은 상대 위치에 복사한다.
 
 ```bash
-mkdir -p ~/.pi/agent/model-harness/profiles
+mkdir -p ~/.pi/agent/model-harness/profiles/prompts
 cp profiles/kimi-k3.1-pro.json ~/.pi/agent/model-harness/profiles/
+cp profiles/prompts/kimi-k3.1-pro.md ~/.pi/agent/model-harness/profiles/prompts/
 ```
 
 새 모델의 프로필은 새 파일로 추가한다. 가장 작은 프로필은 다음과 같다.
@@ -450,11 +458,12 @@ cp profiles/kimi-k3.1-pro.json ~/.pi/agent/model-harness/profiles/
 { "id": "my-model", "match": ["my-model"], "prompt": "Read a file before you edit it." }
 ```
 
-프로필을 고친 다음에는 pi를 다시 시작하거나 `/reload`를 실행한다.
+프로필이나 프롬프트 파일을 고친 다음에는 pi를 다시 시작하거나 `/reload`를 실행한다.
 
 ## 번들 프로필
 
 **이 값은 공개 자료에서 가져온 시작값이다. 사내 모델로 측정한 값이 아니다.** 근거는 각 파일의 `notes`에 있다.
+프롬프트의 글은 `profiles/prompts/<프로필 id>.md`에 있다.
 
 | 프로필 | `match` | 모델 필드 | 프롬프트의 요지 | 요청, 도구 | 턴 예산 (소프트/하드) | 복구 (텍스트/빈 응답) |
 |---|---|---|---|---|---|---|
@@ -563,7 +572,7 @@ node scripts/probe-endpoint.mjs [옵션]
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 34개 + 통합 검사 36개
+npm test                    # 단위 테스트 41개 + 통합 검사 42개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -592,12 +601,16 @@ npm run lint                # 구문 검사
 | T1, T1b, T1c | 시작 모델에 프로필 적용. `config.json`의 compat 플래그가 요청에 반영. `"$이름"` API 키를 환경에서 읽음 |
 | T2 | 다른 모델을 쓰는 서브에이전트가 자기 모델의 프로필을 받음 |
 | T3 | 세션 중에 모델을 바꾸면 프로필이 바뀜 |
-| T4a, T4d | `parallel_execute`가 호출을 동시에 실행. 잘못된 항목은 오류, 나머지는 실행 |
+| T3b | 명령줄의 도구 플래그가 이김: 프로필이 도구를 더하지 않음 (`--tools`, `--exclude-tools`) |
+| T3c | 사람이 바꾼 thinking level은 다음 모델 선택까지 유지됨 |
+| T3d | 프로필의 환경 변수가 bash 도구에 전달됨. 프로필이 없는 모델로 바꾸면 지워짐 |
+| T4a, T4d, T4f | `parallel_execute`가 호출을 동시에 실행. 잘못된 항목은 오류, 나머지는 실행. 중첩된 `parallel_execute` 항목은 거부 |
+| T4g | 프로필이 끈 도구는 `parallel_execute`로도 실행되지 않음. pi 1.8.0의 동작을 고정하는 검사다. 그래서 변이 항목이 없다 |
 | T4b, T4c | 소프트 턴 한도. 하드 턴 한도 |
 | T4e | 도구가 없는 요청에서 도구 전용 필드를 뺌 |
 | T5a, T5c | 별칭의 대상이 시작 전에 바뀐 경우. 세션 중에 바뀐 경우 |
 | T5b, T5d | 모델 목록이 없는 경우와 느린 경우: `aliases.json`으로 계속하고 원인을 남김 |
-| T5e | 프로필이 없는 모델은 pi 기본 동작 |
+| T5e | 프로필이 없는 모델은 pi 기본 동작. UI가 없으면 stderr에 경고 1줄 |
 | T5f, T5g | `aliases.json`에만 있는 id 등록. 엔드포인트 이름이 프로필과 맞지 않으면 `aliases.json`이 결정 |
 | T6 | `HEXAHARNESS_PROFILE`이 메인과 서브에이전트에서 모델을 따라감 |
 | T7, T7b | 텍스트로 온 도구 호출 복구. 복구 횟수 한도 |
@@ -611,10 +624,13 @@ npm run lint                # 구문 검사
 | T16 | 오류가 있는 프로필 파일은 쓰지 않고 문제를 보여줌 |
 | T20 | BOM이 있거나 UTF-16인 설정 파일을 읽음 (Windows 도구가 만드는 파일) |
 | T18 | 엔드포인트가 거부하는 요청 필드를 뺌 |
+| T21 | 번들 프롬프트 파일의 글이 요청에 들어감 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용, 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 26개다.
+`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 32개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
+건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
+결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
 
 ## 검증 범위
 
@@ -622,9 +638,9 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 34개 통과 |
-| 통합 검사 | 36개 통과 (`HEXA_SKILL_DIR` 설정 시) |
-| 변이 검사 | 26개 항목 모두 감지 |
+| 단위 테스트 | 41개 통과 |
+| 통합 검사 | 42개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 41개 통과, `T6` 건너뜀 |
+| 변이 검사 | 32개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 
@@ -658,7 +674,7 @@ npm run lint                # 구문 검사
 | `npm test`에서 `T2`, `T8`이 `SKIP`이다 | pi 패키지의 `subagent` 예제를 찾지 못했다 | `PI_PACKAGE_DIR=<pi 패키지 폴더>`를 준다 |
 | `pi --list-models internal`에 아무것도 없다 | `config.json`이 없거나 오류가 있다 | `pi -p --model internal/x hi`를 실행한다. 오류가 있으면 stderr에 `model-harness:` 줄이 나온다. 줄이 없으면 파일 위치를 확인한다 |
 | 일부 별칭이 모델 목록에 없다 | 엔드포인트가 그 별칭을 목록에 주지 않는다 | `aliases.json`에 그 id를 쓴다 |
-| 상태줄이 `harness: _default`다 | 이름이 어느 프로필과도 맞지 않는다 | `/harness`에서 `model:` 줄을 본다. `aliases.json`에 id를 쓰거나 프로필의 `match`에 접두사를 더한다 |
+| 상태줄이 `harness: _default`다. 또는 stderr에 `model-harness: no profile for`가 나온다 | 이름이 어느 프로필과도 맞지 않는다 | `/harness`에서 `model:` 줄을 본다. `aliases.json`에 id를 쓰거나 프로필의 `match`에 접두사를 더한다 |
 | 요청이 400으로 실패하고 메시지에 필드 이름이 있다 | 엔드포인트가 그 요청 필드를 받지 않는다 | 조사 스크립트를 실행한다. 제안 값을 `config.json`에 합친다. 또는 `dropRequestFields`에 그 필드를 쓴다 |
 | 요청이 400으로 실패하고 메시지에 `maximum context length`가 있다 | 등록된 컨텍스트 한계가 배포의 한계보다 크다 | `config.json`의 `models.<id>.contextWindow`에 배포의 한계를 쓴다 |
 | 모델이 도구를 쓰지 않고 `<tool_call>` 같은 글을 낸다 | 서버가 도구 호출을 구조화하지 않는다 | 프로필의 `repair.toolCallAsText`를 켠다. 서버의 tool call parser 설정을 요청한다 |
@@ -672,8 +688,9 @@ npm run lint                # 구문 검사
 
 ```
 extensions/model-harness/index.ts     확장 (pi 이벤트 처리)
-extensions/model-harness/profile.ts   순수 함수: 이름 맞추기, 설정 점검
+extensions/model-harness/profile.ts   pi 없이 동작하는 함수: 이름 맞추기, 설정 점검, 프로필 읽기
 profiles/*.json                       번들 프로필
+profiles/prompts/*.md                 번들 프로필의 프롬프트
 examples/                             config.json, aliases.json, 에이전트 정의의 예
 scripts/probe-endpoint.mjs            엔드포인트 조사
 scripts/lint.mjs                      구문 검사

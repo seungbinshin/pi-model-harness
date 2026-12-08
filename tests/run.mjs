@@ -154,6 +154,10 @@ async function rpc(model, steps, dir = agentDir) {
 			send({ type: "set_model", provider: "internal", modelId });
 			await until(`model change to ${modelId}`, (r) => r.type === "response" && r.command === "set_model");
 		},
+		setThinking: async (level) => {
+			send({ type: "set_thinking_level", level });
+			await until(`thinking level change to ${level}`, (r) => r.type === "response" && r.command === "set_thinking_level");
+		},
 		newSession: async () => {
 			send({ type: "new_session" });
 			await until("new session", (r) => r.type === "response" && r.command === "new_session");
@@ -222,6 +226,49 @@ test("T3", async () => {
 		`before=${req[0]?.marker} after=${req[1]?.marker} parallel_tool_calls=${req[1]?.params.parallel_tool_calls}`);
 });
 
+test("T3b", () => {
+	// The profile of llm-latest enables parallel_execute. The tool flags of the command line win.
+	// pi 1.8.0 enforces --tools and --no-tools itself. For --exclude-tools and --no-builtin-tools the extension decides.
+	reset();
+	print("llm-latest", "hello", ["--tools", "read,ls"]);
+	const allowList = requests();
+	reset();
+	print("llm-latest", "hello", ["--exclude-tools", "write"]);
+	const excluded = requests()[0]?.tools ?? [];
+	check("T3b", "command-line tool flags win: the profile adds no tool",
+		allowList.length === 1 && allowList[0].tools.join() === "read,ls" && requests().length === 1 && !excluded.includes("parallel_execute") && !excluded.includes("write"),
+		`--tools read,ls: requests=${allowList.length} tools=${allowList[0]?.tools}; --exclude-tools write: tools=${excluded}`);
+});
+
+test("T3c", async () => {
+	reset();
+	await rpc("big-latest", async (s) => {
+		await s.prompt("hello one");
+		await s.setThinking("low");
+		await s.prompt("hello two");
+		await s.setModel("llm-latest");
+		await s.setModel("big-latest");
+		await s.prompt("hello three");
+	});
+	const efforts = requests().map((r) => r.params.reasoning_effort);
+	check("T3c", "thinking level that the person sets stays until the next model selection", efforts.length === 3 && efforts.join() === "high,low,high", `requests=${efforts.length} reasoning_effort=${efforts.join(" ")}`);
+});
+
+test("T3d", async () => {
+	reset();
+	await rpc("big-latest", async (s) => {
+		await s.prompt("ENVCHECK one"); // the profile of big-latest sets HEXAHARNESS_PROFILE=verify,review
+		await s.setModel("mystery-latest"); // no profile: the variable must go
+		await s.prompt("ENVCHECK two");
+	});
+	const req = requests();
+	const withProfile = req[1]?.lastTool ?? "";
+	const withoutProfile = req[3]?.lastTool ?? "";
+	check("T3d", "profile environment reaches the bash tool and is removed for a model without it",
+		req.length === 4 && withProfile.includes("PROFILE_ENV=verify,review") && withoutProfile.includes("PROFILE_ENV=") && !/PROFILE_ENV=\S/.test(withoutProfile),
+		`requests=${req.length} withProfile=${JSON.stringify(withProfile.trim())} withoutProfile=${JSON.stringify(withoutProfile.trim())}`);
+});
+
 test("T4a", () => {
 	reset();
 	print("llm-latest", "PARALLEL run both checks");
@@ -255,6 +302,32 @@ test("T4e", () => {
 	print("llm-latest", "hello", ["--no-tools"]);
 	const req = requests();
 	check("T4e", "tool-only request fields are left out when the request has no tools", req.length === 1 && req[0].tools.length === 0 && !("parallel_tool_calls" in req[0].params), `tools=${req[0]?.tools.length} parallel_tool_calls=${req[0]?.params.parallel_tool_calls}`);
+});
+
+test("T4f", () => {
+	reset();
+	print("llm-latest", "PARALLELNEST run");
+	const merged = requests().find((r) => r.hasToolResult)?.lastTool ?? "";
+	check("T4f", "nested parallel_execute item is refused; the other item runs",
+		merged.includes('status="error"') && merged.includes("Nested parallel_execute is not permitted.") && merged.includes('status="ok"') && merged.includes("GOOD") && !merged.includes("INNER"),
+		`errors=${events("parallel_execute")[0]?.errors} calls=${events("parallel_execute")[0]?.calls} refused=${merged.includes("Nested parallel_execute is not permitted.")} innerRan=${merged.includes("INNER")} otherRan=${merged.includes("GOOD")}`);
+});
+
+test("T4g", () => {
+	// This check pins a behavior of pi 1.8.0: ctx.executeTool refuses a tool that is not active.
+	// So parallel_execute cannot run a tool that the profile disabled. The behavior belongs to pi, so it has no mutation entry.
+	reset();
+	const dir = makeAgent("agent-parallel-disabled", {
+		profiles: { "deepseek-v4.1-flash-1017.json": { id: "deepseek-v4.1-flash-1017", match: ["deepseek-v4.1-flash-1017"], tools: { enable: ["parallel_execute"], disable: ["write"] } } },
+	});
+	const written = join(work, "off.txt");
+	rmSync(written, { force: true });
+	print("llm-latest", "PARALLELOFF run", [], dir);
+	const req = requests();
+	const merged = req.find((r) => r.hasToolResult)?.lastTool ?? "";
+	check("T4g", "parallel_execute cannot run a tool that the profile disabled",
+		req.length > 0 && req[0].tools.includes("parallel_execute") && !req[0].tools.includes("write") && merged.includes('tool="write" status="error"') && merged.includes('status="ok"') && merged.includes("GOOD") && !existsSync(written),
+		`tools=${req[0]?.tools} writeError=${JSON.stringify(merged.match(/tool="write" status="error">\n([^\n]*)/)?.[1] ?? null)} otherRan=${merged.includes("GOOD")} fileWritten=${existsSync(written)}`);
 });
 
 test("T5a", () => {
@@ -306,7 +379,10 @@ test("T5e", () => {
 	reset();
 	const run = print("mystery-latest", "hello");
 	const req = requests();
-	check("T5e", "model without a profile runs with pi defaults", run.status === 0 && req.length === 1 && req[0].marker === null && events("apply")[0]?.profile === "_default", `exit=${run.status} profile=${events("apply")[0]?.profile} section=${req[0]?.marker}`);
+	// Print mode has no UI, so the warning goes to stderr.
+	const warnings = (run.stderr ?? "").split(/\r?\n/).filter((line) => line.startsWith("model-harness: no profile for Mystery/Unknown-9"));
+	check("T5e", "model without a profile runs with pi defaults, and stderr has one warning", run.status === 0 && req.length === 1 && req[0].marker === null && events("apply")[0]?.profile === "_default" && warnings.length === 1,
+		`exit=${run.status} profile=${events("apply")[0]?.profile} section=${req[0]?.marker} stderrWarnings=${warnings.length}`);
 });
 
 test("T5f", () => {
@@ -509,6 +585,16 @@ test("T20", () => {
 	check("T20", "settings files with a byte order mark or in UTF-16 are read (files that Windows tools write)",
 		req.length === 1 && req[0].model === "win-latest" && req[0].marker === "kimi-k3.1-pro" && req[0].userProfileText === true && !run.stderr.includes("model-harness") && probed.status === 0 && report.includes("| win-latest | - | - | kimi-k3.1-pro (from aliases.json) |"),
 		`requests=${req.length} profile=${req[0]?.marker} userProfileUsed=${req[0]?.userProfileText} problemsOnStderr=${run.stderr.includes("model-harness")} probeExit=${probed.status} probeReadAliases=${report.includes("kimi-k3.1-pro (from aliases.json)")}`);
+});
+
+test("T21", () => {
+	// No user profile for this model: the bundled profile and its prompt file apply.
+	reset();
+	print("Qwen4-35B-A3B", "hello");
+	const req = requests();
+	const firstLine = readFileSync(join(root, "profiles", "prompts", "qwen4-35b-a3b.md"), "utf8").split(/\r?\n/)[0];
+	check("T21", "bundled prompt file reaches the request", req[0]?.marker === "qwen4-35b-a3b" && req[0].promptLine === firstLine,
+		`profile=${req[0]?.marker} promptLineIsFileLine=${req[0]?.promptLine === firstLine} promptLine=${JSON.stringify(req[0]?.promptLine?.slice(0, 40))}`);
 });
 
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.

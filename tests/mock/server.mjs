@@ -30,7 +30,7 @@ const textOf = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) 
 const toolCall = (name, args, index = 0) => ({ index, id: `call_${Date.now()}_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
 /** Decide the scripted reply: { content, tool_calls, reasoning_content }. */
-function script(body, { sys, tools, hasToolResult, lastUser, msgs, upstream }) {
+function script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, upstream }) {
 	const say = (content, extra = {}) => ({ content, ...extra });
 	const call = (name, args) => ({ content: null, tool_calls: [toolCall(name, args)] });
 	const allUser = msgs.filter((m) => m.role === "user").map((m) => textOf(m.content)).join("\n");
@@ -45,9 +45,17 @@ function script(body, { sys, tools, hasToolResult, lastUser, msgs, upstream }) {
 	if (!hasToolResult && /CHECKER/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "checker", task: "HEXAPROFILE" });
 	if (!hasToolResult && /DELEGATE/.test(lastUser) && tools.includes("subagent")) return call("subagent", { agent: "vision", task: "Describe diagram.png" });
 	if (!hasToolResult && /PARALLELBAD/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "no_such_tool", args: {} }, { tool: "bash", args: { command: "echo GOOD" } }] });
+	if (!hasToolResult && /PARALLELNEST/.test(lastUser) && tools.includes("parallel_execute")) {
+		return call("parallel_execute", { calls: [{ tool: "parallel_execute", args: { calls: [{ tool: "bash", args: { command: "echo INNER" } }] } }, { tool: "bash", args: { command: "echo GOOD" } }] });
+	}
+	if (!hasToolResult && /PARALLELOFF/.test(lastUser) && tools.includes("parallel_execute")) {
+		return call("parallel_execute", { calls: [{ tool: "write", args: { path: "off.txt", content: "x" } }, { tool: "bash", args: { command: "echo GOOD" } }] });
+	}
 	if (!hasToolResult && /PARALLEL/.test(lastUser) && tools.includes("parallel_execute")) return call("parallel_execute", { calls: [{ tool: "bash", args: { command: "sleep 2; echo A" } }, { tool: "bash", args: { command: "sleep 2; echo B" } }] });
 	if (!hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash")) return call("bash", { command: "echo check" });
 	if (hasToolResult && /LOOP/.test(lastUser) && tools.includes("bash") && !/HARNESS-BUDGET-REACHED/.test(JSON.stringify(msgs.slice(-2)))) return call("bash", { command: "echo check-again" });
+	// hasToolResult covers the whole session, so a second ENVCHECK prompt in the same session needs lastIsUser.
+	if (lastIsUser && /ENVCHECK/.test(lastUser) && tools.includes("bash")) return call("bash", { command: 'echo "PROFILE_ENV=$HEXAHARNESS_PROFILE"' });
 	// Scripts for scripts/probe-endpoint.mjs
 	if (/PROBE-PARALLEL/.test(lastUser) && tools.includes("get_time") && tools.includes("get_date")) {
 		const calls = [toolCall("get_time", {}, 0), toolCall("get_date", {}, 1)];
@@ -105,13 +113,15 @@ createServer((req, res) => {
 			const tools = (body.tools ?? []).map((t) => t.function?.name ?? t.name);
 			const hasToolResult = msgs.some((m) => m.role === "tool");
 			const lastUser = textOf([...msgs].reverse().find((m) => m.role === "user")?.content ?? "");
+			const lastIsUser = msgs.at(-1)?.role === "user";
 			const lastTool = textOf([...msgs].reverse().find((m) => m.role === "tool")?.content ?? "").slice(0, 400);
 			const marker = (sys.match(/HARNESS-PROFILE=([\w.\-]+)/) ?? [])[1] ?? null;
 			const role = (sys.match(/HARNESS-ROLE=([\w.\-]+)/) ?? [])[1] ?? null;
+			const promptLine = (sys.match(/HARNESS-ROLE=[\w.\-]+\n([^\n]*)/) ?? [])[1] ?? null; // the first line of the profile prompt
 			const { messages: _m, tools: _t, ...params } = body;
-			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
+			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, promptLine, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
 			const upstream = mapping()[body.model] ?? body.model; // a real endpoint can report the underlying model here
-			const reply = script(body, { sys, tools, hasToolResult, lastUser, msgs, upstream });
+			const reply = script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, upstream });
 			const finish = reply.tool_calls ? "tool_calls" : "stop";
 			const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 			const base = { id: "chatcmpl-mock", created: 1, model: upstream };

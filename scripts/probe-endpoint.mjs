@@ -14,11 +14,11 @@
 //   --timeout <ms>     time limit of one request (default 60000)
 //   --show-url         write the endpoint URL into the report
 //   --no-limit-check   do not send the request that asks for a very large output limit
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, decodeText, matchProfile, normalizeModelName } from "../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, decodeText, loadProfiles, matchProfile, normalizeModelName } from "../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -53,17 +53,8 @@ const limitCheck = !args.includes("--no-limit-check");
 
 const rawAliases = readJson(join(userDir, "aliases.json"));
 const aliases = rawAliases !== undefined && checkAliases(rawAliases).errors.length === 0 ? rawAliases : {};
-const profiles = (() => {
-	const byId = new Map();
-	for (const dir of [join(root, "profiles"), join(userDir, "profiles")]) {
-		if (!existsSync(dir)) continue;
-		for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
-			const profile = readJson(join(dir, file));
-			if (profile !== undefined && checkProfile(profile).errors.length === 0) byId.set(profile.id, profile);
-		}
-	}
-	return [...byId.values()];
-})();
+// The same profiles as the extension. The probe does not report profile problems: /harness shows them.
+const profiles = loadProfiles([join(root, "profiles"), join(userDir, "profiles")], []);
 
 const headers = { "content-type": "application/json" };
 for (const [name, value] of Object.entries(config.headers ?? {})) headers[name] = envRef(value);

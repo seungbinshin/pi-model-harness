@@ -1,13 +1,30 @@
-// Unit tests of the pure functions. Run: node --test "tests/unit/*.test.ts"
+// Unit tests of profile.ts. Run: node --test "tests/unit/*.test.ts"
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkAliases, checkConfig, checkProfile, decodeText, matchProfile, normalizeModelName, processState } from "../../extensions/model-harness/profile.ts";
+import { checkAliases, checkConfig, checkProfile, decodeText, loadProfiles, matchProfile, normalizeModelName, processState } from "../../extensions/model-harness/profile.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const valid = { id: "a", match: ["a"] };
+
+const dirs: string[] = [];
+after(() => {
+	for (const dir of dirs) rmSync(dir, { force: true, recursive: true, maxRetries: 5, retryDelay: 200 });
+});
+
+/** A new temporary directory with these files. A value that is not text is written as JSON. */
+function filesIn(files: Record<string, unknown>): string {
+	const dir = mkdtempSync(join(tmpdir(), "pi-model-harness-unit-"));
+	dirs.push(dir);
+	for (const [name, content] of Object.entries(files)) {
+		mkdirSync(dirname(join(dir, name)), { recursive: true });
+		writeFileSync(join(dir, name), typeof content === "string" ? content : JSON.stringify(content));
+	}
+	return dir;
+}
 
 test("decodeText reads UTF-8 text, with or without a byte order mark", () => {
 	const text = '{"provider":"internal","note":"\uD55C\uAE00"}';
@@ -153,4 +170,91 @@ test("every bundled profile and example file has no error and no warning", () =>
 	assert.ok(ids.has("_default"));
 	const aliases = JSON.parse(readFileSync(join(root, "examples", "aliases.example.json"), "utf8"));
 	assert.deepEqual(checkAliases(aliases), { errors: [], warnings: [] });
+});
+
+test("loadProfiles: a later directory replaces a profile with the same id", () => {
+	const dirA = filesIn({ "x.json": { id: "x", match: ["x"], prompt: "Text A" } });
+	const dirB = filesIn({ "x.json": { id: "x", match: ["x"], prompt: "Text B" } });
+	const problems: string[] = [];
+	assert.equal(loadProfiles([dirA, dirB], problems).find((p) => p.id === "x")?.prompt, "Text B");
+	assert.deepEqual(problems, []);
+	// A directory that is not there is skipped.
+	assert.deepEqual(loadProfiles([join(dirA, "none"), dirA], problems).map((p) => p.prompt), ["Text A"]);
+	assert.deepEqual(problems, []);
+});
+
+test("loadProfiles: a file that is not valid JSON is skipped, and the other files load", () => {
+	const dir = filesIn({ "broken.json": '{ "id": ', "good.json": { id: "good", match: ["good"] } });
+	const problems: string[] = [];
+	assert.deepEqual(loadProfiles([dir], problems).map((p) => p.id), ["good"]);
+	assert.equal(problems.length, 1);
+	assert.match(problems[0], /broken\.json/);
+	assert.match(problems[0], /not valid JSON/);
+});
+
+test("loadProfiles: a prompt that names an .md file becomes the text of that file", () => {
+	const dir = filesIn({
+		"p.json": { id: "p", match: ["p"], prompt: "prompts/p.md", subagentPrompt: "prompts/SUB.MD" },
+		"prompts/p.md": "﻿Line one.\r\nLine two.\r\n", // a byte order mark and CRLF line ends, as Windows tools can write them
+		"prompts/SUB.MD": "Sub text.\n",
+		"r.json": { id: "r", match: ["r"], prompt: "prompts/with space.md" }, // a path can have spaces
+		"prompts/with space.md": "Spaced.\n",
+	});
+	writeFileSync(join(dir, "q.json"), JSON.stringify({ id: "q", match: ["q"], prompt: join(dir, "prompts", "p.md") }));
+	const problems: string[] = [];
+	const loaded = loadProfiles([dir], problems);
+	const p = loaded.find((profile) => profile.id === "p");
+	assert.equal(p?.prompt, "Line one.\nLine two.");
+	assert.equal(p?.subagentPrompt, "Sub text.");
+	assert.equal(loaded.find((profile) => profile.id === "q")?.prompt, "Line one.\nLine two.");
+	assert.equal(loaded.find((profile) => profile.id === "r")?.prompt, "Spaced.");
+	assert.deepEqual(problems, []);
+});
+
+test("loadProfiles: a prompt file that is not there or is empty makes the profile file not used", () => {
+	const dir = filesIn({
+		"missing.json": { id: "missing", match: ["missing"], prompt: "prompts/none.md" },
+		"empty.json": { id: "empty", match: ["empty"], prompt: "prompts/empty.md" },
+		"prompts/empty.md": "  \r\n",
+		// One line of text that ends in .md names a file. No file has this name.
+		"sentence.json": { id: "sentence", match: ["sentence"], prompt: "Read the file README.md" },
+	});
+	const problems: string[] = [];
+	assert.deepEqual(loadProfiles([dir], problems).map((p) => p.id), []);
+	assert.equal(problems.length, 3, problems.join("\n"));
+	for (const [file, value] of [["missing.json", "prompts/none.md"], ["empty.json", "prompts/empty.md"], ["sentence.json", "Read the file README.md"]]) {
+		const problem = problems.find((p) => p.startsWith(join(dir, file))) ?? "";
+		assert.match(problem, /"prompt"/, file);
+		assert.ok(problem.includes(value), problem);
+		assert.ok(problem.includes('Prompt text must not end in ".md"'), problem);
+	}
+});
+
+test("loadProfiles: prompt text with a line break stays text when it ends in .md", () => {
+	const dir = filesIn({ "b.json": { id: "b", match: ["b"], prompt: "Read the file\nREADME.md" } });
+	const problems: string[] = [];
+	assert.equal(loadProfiles([dir], problems).find((p) => p.id === "b")?.prompt, "Read the file\nREADME.md");
+	assert.deepEqual(problems, []);
+});
+
+test("loadProfiles: a profile file that cannot be read gives a problem, and the other files load", () => {
+	const dir = filesIn({ "good.json": { id: "good", match: ["good"] } });
+	mkdirSync(join(dir, "dir.json")); // a directory whose name ends in .json
+	const problems: string[] = [];
+	assert.deepEqual(loadProfiles([dir], problems).map((p) => p.id), ["good"]);
+	assert.equal(problems.length, 1);
+	assert.match(problems[0], /dir\.json/);
+	assert.match(problems[0], /cannot be read/);
+});
+
+test("the bundled profiles load with no problem and their prompts are text", () => {
+	const problems: string[] = [];
+	const bundled = loadProfiles([join(root, "profiles")], problems);
+	assert.deepEqual(problems, []);
+	for (const profile of bundled) {
+		assert.ok(typeof profile.prompt === "undefined" || (!/\.md$/i.test(profile.prompt) && profile.prompt.length > 20), profile.id);
+	}
+	assert.equal(matchProfile(bundled, "DeepSeek-V4.1-Flash-1017-batch")?.id, "deepseek-v4.1-flash-1017");
+	assert.equal(matchProfile(bundled, "Unknown-1"), undefined);
+	assert.match(bundled.find((p) => p.id === "qwen4-35b-a3b")!.prompt!, /^Do one step at a time\. Read a file before you edit it\./);
 });

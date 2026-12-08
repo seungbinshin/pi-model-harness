@@ -12,15 +12,16 @@
  *
  * User files: <agent dir>/model-harness/{config.json, aliases.json, profiles/*.json}
  * Bundled profiles: <package>/profiles/*.json. A user profile with the same id replaces a bundled one.
+ * A profile prompt can name an .md file. The bundled prompts are in <package>/profiles/prompts/.
  */
-import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { Config, Profile } from "./profile.ts";
-import { checkAliases, checkConfig, checkProfile, decodeText, matchProfile, processState } from "./profile.ts";
+import { checkAliases, checkConfig, decodeText, loadProfiles, matchProfile, processState } from "./profile.ts";
 
 type Role = "main" | "subagent";
 
@@ -48,24 +49,6 @@ function readJson(path: string, problems: string[]): unknown {
 		problems.push(`${path}: not valid JSON (${(error as Error).message}). The file is not used.`);
 		return undefined;
 	}
-}
-
-/** Later directories replace earlier profiles that have the same id. A file with an error is not used. */
-function loadProfiles(dirs: string[], problems: string[]): Profile[] {
-	const byId = new Map<string, Profile>();
-	for (const dir of dirs) {
-		if (!existsSync(dir)) continue;
-		for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
-			const path = join(dir, file);
-			const value = readJson(path, problems);
-			if (value === undefined) continue;
-			const found = checkProfile(value);
-			for (const warning of found.warnings) problems.push(`${path}: ${warning}`);
-			for (const error of found.errors) problems.push(`${path}: ${error}. The file is not used.`);
-			if (found.errors.length === 0) byId.set((value as Profile).id, value as Profile);
-		}
-	}
-	return [...byId.values()];
 }
 
 export default async function (pi: ExtensionAPI) {
@@ -233,12 +216,13 @@ export default async function (pi: ExtensionAPI) {
 		state.exported = Object.keys(active.env ?? {});
 		for (const name of state.exported) process.env[name] = active.env![name];
 		log({ event: "apply", why, model: key, underlying: ours ? underlyingOf(m.id) : m.id, profile: active.id, tools });
+		const noProfile = active.id === "_default" && ours ? `model-harness: no profile for ${underlyingOf(m.id)}. pi runs with its default behavior.` : "";
+		// Without a UI (print or json mode), stderr is the only place that a person or a script can see.
+		if (noProfile && !ctx.hasUI && role === "main") console.error(noProfile);
 		if (ctx.hasUI) {
 			try {
 				ctx.ui.setStatus("model-harness", `harness: ${active.id}`);
-				if (active.id === "_default" && ours) {
-					ctx.ui.notify(`model-harness: no profile for ${underlyingOf(m.id)}. pi runs with its default behavior.`, "warning");
-				}
+				if (noProfile) ctx.ui.notify(noProfile, "warning");
 				if (problems.length > 0 && !problemsShown) {
 					problemsShown = true;
 					ctx.ui.notify(`model-harness: ${problems.length} configuration problem(s). Run /harness to see them.`, "warning");

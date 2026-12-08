@@ -1,7 +1,10 @@
 /**
- * Pure functions of model-harness: model name matching, and checks of config.json, aliases.json and profile files.
+ * Functions of model-harness that do not need pi: model name matching, checks of config.json, aliases.json and
+ * profile files, and the profile loader.
  * This file has no pi import. Node.js can load it directly (tests and scripts).
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -28,8 +31,8 @@ export interface Profile {
 	model?: Record<string, unknown>; // pi model fields: reasoning, input, contextWindow, maxTokens, samplingParams, compat ...
 	thinkingLevel?: ThinkingLevel;
 	tools?: { enable?: string[]; disable?: string[] };
-	prompt?: string; // text of the model_harness system prompt section
-	subagentPrompt?: string; // added when this process is a subagent
+	prompt?: string; // text of the model_harness system prompt section, or the path of an .md file (see loadProfiles)
+	subagentPrompt?: string; // added when this process is a subagent; text, or the path of an .md file
 	request?: Record<string, unknown>; // fields merged into every provider payload
 	budget?: { softTurns?: number; hardTurns?: number };
 	// How many times one run asks again: a tool call that arrives as text, or a reply with no tool call and no text.
@@ -155,6 +158,67 @@ export function checkProfile(value: unknown): Findings {
 	}
 	unknownFields(value, PROFILE_FIELDS, "", warnings);
 	return { errors, warnings };
+}
+
+// A value of one line that ends in ".md" is the path of a prompt file. The path can have spaces.
+// A value with a line break is prompt text. So prompt text of one line must not end in ".md".
+const PROMPT_FILE = /^[^\r\n]*\.md$/i;
+
+/** The text of a prompt file: CRLF line ends become LF, and the text is trimmed. "" if the file cannot be read. */
+function readPromptFile(path: string): string {
+	try {
+		return decodeText(readFileSync(path)).replace(/\r\n/g, "\n").trim();
+	} catch {
+		return "";
+	}
+}
+
+/**
+ * The profiles of the *.json files in the directories. A directory that is not there is skipped.
+ * A later directory replaces a profile with the same id. A file with an error is not used; the cause goes to problems.
+ * A "prompt" or "subagentPrompt" of one line that ends in ".md" names a file, and gets the text of that file.
+ * A relative path is relative to the directory of the profile file.
+ */
+export function loadProfiles(dirs: string[], problems: string[]): Profile[] {
+	const byId = new Map<string, Profile>();
+	for (const dir of dirs) {
+		if (!existsSync(dir)) continue;
+		for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+			const path = join(dir, file);
+			let raw: string;
+			try {
+				raw = decodeText(readFileSync(path));
+			} catch (error) {
+				problems.push(`${path}: the file cannot be read (${(error as Error).message}). The file is not used.`);
+				continue;
+			}
+			let value: unknown;
+			try {
+				value = JSON.parse(raw);
+			} catch (error) {
+				problems.push(`${path}: not valid JSON (${(error as Error).message}). The file is not used.`);
+				continue;
+			}
+			const found = checkProfile(value);
+			for (const warning of found.warnings) problems.push(`${path}: ${warning}`);
+			for (const error of found.errors) problems.push(`${path}: ${error}. The file is not used.`);
+			if (found.errors.length > 0) continue;
+			const profile = { ...(value as Profile) };
+			let usable = true;
+			for (const field of ["prompt", "subagentPrompt"] as const) {
+				const named = profile[field];
+				if (named === undefined || !PROMPT_FILE.test(named)) continue;
+				const text = readPromptFile(isAbsolute(named) ? named : join(dirname(path), named));
+				if (text) profile[field] = text;
+				else {
+					problems.push(`${path}: "${field}" ends in ".md", so it names a file, and the file "${named}" cannot be read or is empty. Prompt text must not end in ".md". The file is not used.`);
+					usable = false;
+				}
+			}
+			if (usable) byId.set(profile.id, profile);
+		}
+	}
+	return [...byId.values()];
 }
 
 export function checkConfig(value: unknown): Findings {

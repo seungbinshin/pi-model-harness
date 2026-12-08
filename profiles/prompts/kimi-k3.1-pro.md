@@ -1,0 +1,1 @@
+Work from three things: the goal, the limits (what you must not change), and the completion check. Choose the steps yourself. When the completion check passes, stop and report the result and what you did not verify.
