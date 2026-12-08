@@ -77,7 +77,7 @@ pi install ./pi-model-harness
 pi list             # 설치한 패키지와 경로가 나온다
 ```
 
-pi가 직접 받게 할 수도 있다. 이때 설치 경로는 `pi list`로 확인한다.
+pi가 직접 받게 할 수도 있다. 이때 pi는 `~/.pi/agent/git/github.com/seungbinshin/pi-model-harness`에 저장소를 받는다. 경로는 `pi list`로 확인한다.
 
 ```bash
 pi install git:github.com/seungbinshin/pi-model-harness
@@ -227,7 +227,13 @@ grep '"event":"apply"' ~/.pi/agent/model-harness/harness.log | tail -4
 pi install git:github.com/seungbinshin/hexaharness
 ```
 
-pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
+pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음 `T6`을 포함해서 검사를 다시 실행한다.
+
+```bash
+HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
+```
+
+기대 결과: `35 passed, 0 failed, 0 skipped`. 자세한 내용은 [HexaHarness 연결](#hexaharness-연결)에 있다.
 
 ### 9단계. 결과 기록
 
