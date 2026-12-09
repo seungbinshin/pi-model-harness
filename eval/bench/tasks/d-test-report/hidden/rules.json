@@ -1,0 +1,17 @@
+[
+  { "viewport": true },
+  { "no": "external" },
+  { "maxBytes": 40000 },
+  { "tag": "h1", "text": ["ledger-core", "#4812"] },
+  { "text": ["main", "9f3c2ab", "2026-03-14 02:10 UTC", "6 min 42 s"] },
+  { "id": "result", "text": "Failed" },
+  { "id": "totals", "text": ["548 passed", "9 failed", "7 skipped", "564 tests"] },
+  { "id": "totals", "text": "97.2%" },
+  { "id": "chart", "tag": "svg", "attr": { "role": "img", "aria-label": true } },
+  { "id": "chart", "count": { "rect": 6, "text": 6 }, "text": ["accounts", "ledger", "payments", "reports", "sync", "webhooks"] },
+  { "id": "suites", "tag": "table", "count": { "th": 5, "tr": 7 } },
+  { "id": "suites", "text": ["accounts", "118", "ledger", "203", "payments", "87", "reports", "64", "sync", "45", "webhooks", "31"] },
+  { "id": "suites", "order": ["sync", "ledger", "payments", "accounts", "reports", "webhooks"] },
+  { "id": "failures", "tag": "section", "count": { "h2": 1 }, "text": ["rounds half cents to even", "rejects an entry with no account", "closes a period two times", "retries a refund after a timeout", "merges two offline edits", "keeps the order of edits with the same time", "resumes after the connection drops", "sends a delete before a rename", "skips an entry that did not change"] },
+  { "id": "failures", "text": ["expected 10.02, got 10.03", "no error was thrown", "expected PeriodClosedError, got TypeError", "timeout of 5000 ms", "expected 2 entries, got 3", "expected [a, b], got [b, a]", "expected 409, got 200", "expected 0 requests, got 1"] }
+]

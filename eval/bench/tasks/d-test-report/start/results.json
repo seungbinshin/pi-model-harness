@@ -1,0 +1,27 @@
+{
+  "project": "ledger-core",
+  "run": "#4812",
+  "branch": "main",
+  "commit": "9f3c2ab",
+  "finished": "2026-03-14 02:10 UTC",
+  "duration": "6 min 42 s",
+  "suites": [
+    { "name": "accounts", "passed": 118, "failed": 0, "skipped": 2, "seconds": 41 },
+    { "name": "ledger", "passed": 203, "failed": 3, "skipped": 0, "seconds": 96 },
+    { "name": "payments", "passed": 87, "failed": 1, "skipped": 4, "seconds": 122 },
+    { "name": "reports", "passed": 64, "failed": 0, "skipped": 0, "seconds": 38 },
+    { "name": "sync", "passed": 45, "failed": 5, "skipped": 1, "seconds": 77 },
+    { "name": "webhooks", "passed": 31, "failed": 0, "skipped": 0, "seconds": 28 }
+  ],
+  "failures": [
+    { "suite": "ledger", "test": "rounds half cents to even", "message": "expected 10.02, got 10.03" },
+    { "suite": "ledger", "test": "rejects an entry with no account", "message": "no error was thrown" },
+    { "suite": "ledger", "test": "closes a period two times", "message": "expected PeriodClosedError, got TypeError" },
+    { "suite": "payments", "test": "retries a refund after a timeout", "message": "timeout of 5000 ms" },
+    { "suite": "sync", "test": "merges two offline edits", "message": "expected 2 entries, got 3" },
+    { "suite": "sync", "test": "keeps the order of edits with the same time", "message": "expected [a, b], got [b, a]" },
+    { "suite": "sync", "test": "resumes after the connection drops", "message": "timeout of 5000 ms" },
+    { "suite": "sync", "test": "sends a delete before a rename", "message": "expected 409, got 200" },
+    { "suite": "sync", "test": "skips an entry that did not change", "message": "expected 0 requests, got 1" }
+  ]
+}

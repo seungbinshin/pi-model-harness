@@ -1,0 +1,19 @@
+{
+  "company": "Harborline Cloud",
+  "updated": "2026-03-14 09:30 UTC",
+  "services": [
+    { "name": "API Gateway", "group": "Core", "status": "operational", "uptime90": "99.98%", "latency": "42 ms" },
+    { "name": "Sign-in", "group": "Core", "status": "operational", "uptime90": "99.99%", "latency": "31 ms" },
+    { "name": "Object Storage", "group": "Data", "status": "degraded", "uptime90": "99.71%", "latency": "380 ms" },
+    { "name": "SQL Database", "group": "Data", "status": "operational", "uptime90": "99.95%", "latency": "12 ms" },
+    { "name": "Message Queue", "group": "Data", "status": "outage", "uptime90": "98.40%", "latency": null },
+    { "name": "Build Runners", "group": "Developer tools", "status": "maintenance", "uptime90": "99.50%", "latency": null },
+    { "name": "Container Registry", "group": "Developer tools", "status": "operational", "uptime90": "99.97%", "latency": "58 ms" },
+    { "name": "Web Console", "group": "Developer tools", "status": "operational", "uptime90": "99.93%", "latency": "120 ms" }
+  ],
+  "incidents": [
+    { "date": "2026-03-14", "service": "Message Queue", "title": "Messages are not delivered in region eu-west", "state": "investigating" },
+    { "date": "2026-03-13", "service": "Object Storage", "title": "Slow uploads of large objects", "state": "monitoring" },
+    { "date": "2026-03-09", "service": "Sign-in", "title": "Sign-in errors for 12 minutes", "state": "resolved" }
+  ]
+}

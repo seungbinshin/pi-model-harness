@@ -1033,6 +1033,65 @@ test("V1 V2", () => {
 		`exit=${good.status}/${usage.status}/${noSet.status} ${good.stdout.trim().split("\n").slice(-2).join(" | ")} ${usage.stderr.trim()}`);
 });
 
+test("C1", () => {
+	// Two variants with kept artifacts for the same task and run numbers, then the blind comparison page, its key, and the count of the choices.
+	reset();
+	const tasks = scoreTasks("eval-compare-tasks");
+	// n-none: the model does not write the listed file. The run is in the comparison with no file, so that a missing result is not hidden.
+	mkdirSync(join(tasks, "n-none"), { recursive: true });
+	for (const [file, text] of Object.entries({ "prompt.md": "EVAL-NOOP Say that the work is complete.\n", "setup.sh": "true\n", "check.sh": "true\n", "artifacts.txt": "not-written.txt\n" })) writeFileSync(join(tasks, "n-none", file), text);
+	const out = join(temp, "eval-results-compare");
+	const call = ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "s-score,n-none", "--agent-dir", agentDir, "--out", out, "--keep-artifacts", "--repeat", "2"];
+	const runA = evalTool("run.mjs", [...call, "--label", "variant-alpha"]);
+	const runB = evalTool("run.mjs", [...call, "--label", "variant-beta"]);
+	const pageCall = [out, "--model", "big-latest", "--a", "variant-alpha", "--b", "variant-beta", "--tasks-dir", tasks, "--tasks", "s-*"];
+	const page = evalTool("compare.mjs", [...pageCall, "--seed", "7"]);
+	const dir = join(out, "compare-big-latest-variant-alpha-vs-variant-beta");
+	const keyFile = join(dir, "compare-key.json");
+	const html = existsSync(join(dir, "compare.html")) ? readFileSync(join(dir, "compare.html"), "utf8") : "";
+	let key = { pairs: [] };
+	try {
+		key = JSON.parse(readFileSync(keyFile, "utf8"));
+	} catch {}
+	const pairs = key.pairs.map((pair) => `${pair.id}:${pair.task}-${pair.n}:${pair.left}`).sort();
+	const pairsWanted = pairs.length === 2 && pairs.every((pair) => /^p[12]:s-score-[12]:[ab]$/.test(pair)) && new Set(key.pairs.map((pair) => pair.n)).size === 2;
+	const leftA = key.pairs.filter((pair) => pair.left === "a").length;
+	const choicesFile = join(temp, "compare-choices.json");
+	writeFileSync(choicesFile, JSON.stringify({ choices: Object.fromEntries(key.pairs.map((pair) => [pair.id, "left"])) }));
+	const score = evalTool("compare.mjs", ["--score", choicesFile, "--key", keyFile, "--format", "json"]);
+	let total;
+	try {
+		total = JSON.parse(score.stdout).total;
+	} catch {}
+	const table = evalTool("compare.mjs", ["--score", choicesFile, "--key", keyFile]);
+	const unknownFile = join(temp, "compare-choices-unknown.json");
+	writeFileSync(unknownFile, JSON.stringify({ choices: { p99: "left" } }));
+	const unknown = evalTool("compare.mjs", ["--score", unknownFile, "--key", keyFile]);
+	// The same seed gives the same key. A variant with no kept artifacts and a call with one variant only are refused.
+	const again = evalTool("compare.mjs", [...pageCall, "--seed", "7", "--out", join(temp, "compare-again")]);
+	const sameKey = existsSync(join(temp, "compare-again", "compare-key.json")) && existsSync(keyFile) && readFileSync(join(temp, "compare-again", "compare-key.json"), "utf8") === readFileSync(keyFile, "utf8");
+	const noRuns = evalTool("compare.mjs", [out, "--model", "big-latest", "--a", "variant-alpha", "--b", "variant-gamma"]);
+	const usage = evalTool("compare.mjs", [out, "--model", "big-latest", "--a", "variant-alpha"]);
+	const noneRecord = evalRecord(out, "variant-alpha", "n-none", 1);
+	const nonePage = evalTool("compare.mjs", [out, "--model", "big-latest", "--a", "variant-alpha", "--b", "variant-beta", "--tasks", "n-*", "--seed", "3", "--out", join(temp, "compare-none")]);
+	const noneHtml = existsSync(join(temp, "compare-none", "compare.html")) ? readFileSync(join(temp, "compare-none", "compare.html"), "utf8") : "";
+	const noFile = (noneHtml.match(/No file\./g) ?? []).length;
+	const variantInPage = /variant-alpha|variant-beta/.test(html);
+	// The path of the output directory has the two names. No other text of the output can have one of them.
+	const variantInOutput = /variant-alpha|variant-beta/.test((page.stdout ?? "").split(dir).join(""));
+	check("C1", "the comparison page shows the kept artifacts of two variants with no variant name, the key has the side of each pair, and the choices are counted for each variant",
+		runA.status === 0 && runB.status === 0 && page.status === 0 && html.includes("42") && html.includes("EVAL-WRITE-ANSWER") && !variantInPage && !variantInOutput &&
+			key.a === "variant-alpha" && key.b === "variant-beta" && key.model === "big-latest" && key.seed === 7 && pairsWanted &&
+			score.status === 0 && total?.pairs === 2 && total.a === leftA && total.b === 2 - leftA && total.same === 0 && total.undecided === 0 &&
+			table.status === 0 && table.stdout.includes(`| Total | 2 | ${leftA} | ${2 - leftA} | 0 | 0 |`) && /variant-alpha/.test(table.stdout) &&
+			unknown.status === 2 && /unknown pair p99/.test(unknown.stderr) && again.status === 0 && sameKey &&
+			noneRecord?.artifacts === 0 && nonePage.status === 0 && noFile === 4 && /^2 pair\(s\) of 1 task\(s\)/.test(nonePage.stdout) &&
+			noRuns.status === 2 && /variant-gamma/.test(noRuns.stderr) && usage.status === 2 && /--b/.test(usage.stderr),
+		`exit=${runA.status}/${runB.status}/${page.status}/${score.status}/${table.status}/${unknown.status}/${again.status}/${noRuns.status}/${usage.status} html42=${html.includes("42")} prompt=${html.includes("EVAL-WRITE-ANSWER")} ` +
+			`variantInPage=${variantInPage} variantInOutput=${variantInOutput} key=${key.a},${key.b},${key.model},${key.seed} pairs=${pairs} total=${JSON.stringify(total)} sameKey=${sameKey} none=${noneRecord?.artifacts},${nonePage.status},noFile=${noFile} ` +
+			`${(page.stderr || score.stderr || table.stderr || "").trim().split("\n").pop() ?? ""} | ${(unknown.stderr ?? "").trim()} | ${(noRuns.stderr ?? "").trim()} | ${(usage.stderr ?? "").trim()}`);
+});
+
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.
 const probe = (args) => spawnSync(process.execPath, [join(root, "scripts", "probe-endpoint.mjs"), ...args], { cwd: work, encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, timeout: TIMEOUT });
 const suggestion = (report) => {

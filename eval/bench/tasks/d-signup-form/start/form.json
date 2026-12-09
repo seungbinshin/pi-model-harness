@@ -1,0 +1,14 @@
+{
+  "product": "Fernlog",
+  "title": "Create your account",
+  "fields": [
+    { "id": "name", "label": "Full name", "hint": "", "error": "Enter your name." },
+    { "id": "email", "label": "Work email", "hint": "We send a confirmation link to this address.", "error": "Enter an email address such as name@example.com." },
+    { "id": "password", "label": "Password", "hint": "12 characters or more.", "error": "The password must have 12 characters or more." },
+    { "id": "team-size", "label": "Team size", "options": ["Only me", "2 to 10", "11 to 50", "More than 50"], "hint": "", "error": "" },
+    { "id": "terms", "label": "I agree to the terms of service.", "hint": "", "error": "You must agree to the terms." }
+  ],
+  "submit": "Create account",
+  "success": "Check your inbox to confirm your address.",
+  "signin": "Already have an account? Sign in"
+}

@@ -1,0 +1,16 @@
+[
+  { "viewport": true },
+  { "no": "external" },
+  { "maxBytes": 40000 },
+  { "tag": "h1", "text": "Tidewater Notes" },
+  { "text": "Meeting notes that write themselves." },
+  { "labelFor": "billing", "id": "billing", "tag": "input", "attr": { "type": "checkbox" } },
+  { "text": "2 months free" },
+  { "id": "plan-starter", "count": { "button": 1, "li": 3 }, "text": ["Starter", "For one person who starts.", "Free", "3 notebooks", "7-day history", "Community support", "Start for free"] },
+  { "id": "plan-team", "count": { "button": 1, "li": 4 }, "text": ["Team", "For teams that write together.", "$12 / month", "$120 / year", "Unlimited notebooks", "90-day history", "Shared workspaces", "Email support", "Try Team"] },
+  { "id": "plan-business", "count": { "button": 1, "li": 5 }, "text": ["Business", "For companies that need control.", "$29 / month", "$290 / year", "Unlimited notebooks", "Unlimited history", "Single sign-on", "Audit log", "Priority support", "Contact sales"] },
+  { "id": "plan-team", "text": "Most popular" },
+  { "order": ["For one person who starts.", "For teams that write together.", "For companies that need control."] },
+  { "id": "faq", "tag": "section", "count": { "h2": 1, "details": 3, "summary": 3 } },
+  { "id": "faq", "text": ["Can I change my plan later?", "Yes. A change starts on the next billing day.", "Is there a discount for a year?", "Yes. A year costs the same as 10 months.", "How do I cancel?", "Cancel in the settings. You keep the plan to the end of the paid time."] }
+]

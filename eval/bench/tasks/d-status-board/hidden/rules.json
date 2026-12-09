@@ -1,0 +1,18 @@
+[
+  { "viewport": true },
+  { "no": "external" },
+  { "maxBytes": 40000 },
+  { "tag": "h1", "text": "Harborline Cloud" },
+  { "text": "2026-03-14 09:30 UTC" },
+  { "id": "summary", "text": "Service disruption" },
+  { "id": "summary", "text": ["5 operational", "1 degraded", "1 outage", "1 maintenance"] },
+  { "id": "services", "tag": "section", "count": { "h2": 1 }, "text": ["API Gateway", "Sign-in", "Object Storage", "SQL Database", "Message Queue", "Build Runners", "Container Registry", "Web Console"] },
+  { "id": "services", "text": ["operational", "degraded", "outage", "maintenance"] },
+  { "id": "services", "text": ["99.98%", "99.99%", "99.71%", "99.95%", "98.40%", "99.50%", "99.97%", "99.93%"] },
+  { "id": "services", "text": ["42 ms", "31 ms", "380 ms", "12 ms", "58 ms", "120 ms", "no data"] },
+  { "id": "services", "count": { "h3": 3 } },
+  { "tag": "h3", "text": "Developer tools" },
+  { "id": "incidents", "tag": "section", "count": { "h2": 1 }, "text": ["Messages are not delivered in region eu-west", "Slow uploads of large objects", "Sign-in errors for 12 minutes"] },
+  { "id": "incidents", "text": ["2026-03-14", "2026-03-13", "2026-03-09", "investigating", "monitoring", "resolved"] },
+  { "source": "prefers-color-scheme" }
+]

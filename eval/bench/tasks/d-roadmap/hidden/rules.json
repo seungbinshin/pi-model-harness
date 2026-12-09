@@ -1,0 +1,20 @@
+[
+  { "viewport": true },
+  { "no": "external" },
+  { "maxBytes": 40000 },
+  { "tag": "h1", "text": ["Kestrel Mail", "2026"] },
+  { "id": "summary", "text": ["2 shipped", "2 in progress", "3 planned", "1 at risk"] },
+  { "id": "summary", "text": "25%" },
+  { "id": "summary", "count": { "progress": 1 } },
+  { "tag": "progress", "attr": { "max": "8", "value": "2" } },
+  { "id": "legend", "text": ["shipped", "in progress", "planned", "at risk"] },
+  { "id": "q1", "tag": "section", "count": { "h2": 1, "article": 3 }, "order": ["Q1", "Shared inboxes", "Undo send for 60 seconds", "Offline search"] },
+  { "id": "q2", "tag": "section", "count": { "h2": 1, "article": 2 }, "order": ["Q2", "Calendar side panel", "Rules for incoming mail"] },
+  { "id": "q3", "tag": "section", "count": { "h2": 1, "article": 2 }, "order": ["Q3", "Admin audit log", "End-to-end encryption"] },
+  { "id": "q4", "tag": "section", "count": { "h2": 1, "article": 1 }, "order": ["Q4", "Mobile widgets"] },
+  { "id": "m3", "tag": "article", "text": ["M3", "Offline search", "in progress", "Search", "Beta for 5% of accounts."] },
+  { "id": "m6", "tag": "article", "text": ["M6", "Admin audit log", "planned", "Admin", "Depends on M4."] },
+  { "id": "m7", "tag": "article", "text": ["M7", "End-to-end encryption", "at risk", "Security", "The key service has no owner."] },
+  { "id": "q1", "attr": { "aria-current": "true" } },
+  { "source": "@media print" }
+]

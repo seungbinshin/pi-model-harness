@@ -1,0 +1,16 @@
+{
+  "product": "Kestrel Mail",
+  "year": 2026,
+  "today": "2026-03-14",
+  "quarters": ["Q1", "Q2", "Q3", "Q4"],
+  "milestones": [
+    { "id": "M1", "title": "Shared inboxes", "quarter": "Q1", "status": "shipped", "team": "Collaboration", "note": "Released on 2026-02-03." },
+    { "id": "M2", "title": "Undo send for 60 seconds", "quarter": "Q1", "status": "shipped", "team": "Compose", "note": "Released on 2026-02-24." },
+    { "id": "M3", "title": "Offline search", "quarter": "Q1", "status": "in progress", "team": "Search", "note": "Beta for 5% of accounts." },
+    { "id": "M4", "title": "Calendar side panel", "quarter": "Q2", "status": "in progress", "team": "Calendar", "note": "The design review is complete." },
+    { "id": "M5", "title": "Rules for incoming mail", "quarter": "Q2", "status": "planned", "team": "Compose", "note": "" },
+    { "id": "M6", "title": "Admin audit log", "quarter": "Q3", "status": "planned", "team": "Admin", "note": "Depends on M4." },
+    { "id": "M7", "title": "End-to-end encryption", "quarter": "Q3", "status": "at risk", "team": "Security", "note": "The key service has no owner." },
+    { "id": "M8", "title": "Mobile widgets", "quarter": "Q4", "status": "planned", "team": "Mobile", "note": "" }
+  ]
+}

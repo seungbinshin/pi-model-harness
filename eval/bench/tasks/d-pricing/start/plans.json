@@ -1,0 +1,37 @@
+{
+  "product": "Tidewater Notes",
+  "tagline": "Meeting notes that write themselves.",
+  "currency": "USD",
+  "plans": [
+    {
+      "name": "Starter",
+      "summary": "For one person who starts.",
+      "monthly": 0,
+      "yearly": 0,
+      "features": ["3 notebooks", "7-day history", "Community support"],
+      "cta": "Start for free"
+    },
+    {
+      "name": "Team",
+      "summary": "For teams that write together.",
+      "monthly": 12,
+      "yearly": 120,
+      "recommended": true,
+      "features": ["Unlimited notebooks", "90-day history", "Shared workspaces", "Email support"],
+      "cta": "Try Team"
+    },
+    {
+      "name": "Business",
+      "summary": "For companies that need control.",
+      "monthly": 29,
+      "yearly": 290,
+      "features": ["Unlimited notebooks", "Unlimited history", "Single sign-on", "Audit log", "Priority support"],
+      "cta": "Contact sales"
+    }
+  ],
+  "faq": [
+    { "q": "Can I change my plan later?", "a": "Yes. A change starts on the next billing day." },
+    { "q": "Is there a discount for a year?", "a": "Yes. A year costs the same as 10 months." },
+    { "q": "How do I cancel?", "a": "Cancel in the settings. You keep the plan to the end of the paid time." }
+  ]
+}

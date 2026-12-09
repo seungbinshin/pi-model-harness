@@ -17,7 +17,8 @@
     "doctor": "node scripts/doctor.mjs",
     "eval": "node eval/run.mjs",
     "eval:report": "node eval/report.mjs",
-    "eval:validate": "node eval/validate.mjs"
+    "eval:validate": "node eval/validate.mjs",
+    "eval:compare": "node eval/compare.mjs"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
