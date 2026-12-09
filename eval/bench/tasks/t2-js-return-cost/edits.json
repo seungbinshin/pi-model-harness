@@ -1,0 +1,7 @@
+[
+  {
+    "file": "src/ledger.js",
+    "find": "    item.quantity += event.quantity; // the goods come back at the average cost, so the cost does not change\n",
+    "put": "    item.cost = (item.quantity * item.cost) / (item.quantity + event.quantity);\n    item.quantity += event.quantity;\n"
+  }
+]

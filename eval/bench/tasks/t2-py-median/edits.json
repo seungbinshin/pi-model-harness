@@ -1,0 +1,7 @@
+[
+  {
+    "file": "sensorlog/stats.py",
+    "find": "    return (ordered[middle - 1] + ordered[middle]) / 2.0\n",
+    "put": "    return ordered[middle]\n"
+  }
+]

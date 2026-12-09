@@ -1,0 +1,38 @@
+[
+  {
+    "file": "bin/stockroom.js",
+    "find": "const { stockTable, stockCsv } = require(\"../src/report.js\");",
+    "put": "const { stockTable } = require(\"../src/report.js\");"
+  },
+  {
+    "file": "bin/stockroom.js",
+    "find": "  \"  stock <log> [--as-of DATE] [--csv]\",",
+    "put": "  \"  stock <log> [--as-of DATE]\","
+  },
+  {
+    "file": "bin/stockroom.js",
+    "find": "    } else if (arg === \"--csv\" && allowed.includes(arg)) {\n      options.csv = true;\n",
+    "put": ""
+  },
+  {
+    "file": "bin/stockroom.js",
+    "find": "readArguments(args, [\"--as-of\", \"--csv\"]);",
+    "put": "readArguments(args, [\"--as-of\"]);"
+  },
+  {
+    "file": "bin/stockroom.js",
+    "find": "    print(options.csv ? stockCsv(stock) : stockTable(stock));",
+    "put": "    print(stockTable(stock));"
+  },
+  {
+    "file": "src/report.js",
+    "find": "// The stock as comma-separated lines with a header line and no TOTAL line.\nfunction stockCsv(stock) {\n  const lines = [\"sku,qty,avg_cost,value\"];\n  for (const row of stockRows(stock)) lines.push(`${row.sku},${row.quantity},${fixed(row.cost, 4)},${fixed(row.value, 2)}`);\n  return lines.join(\"\\n\");\n}\n\n",
+    "put": ""
+  },
+  {
+    "file": "src/report.js",
+    "find": "module.exports = { stockRows, stockTable, stockCsv };",
+    "put": "module.exports = { stockRows, stockTable };"
+  },
+  { "remove": "test/csv.test.js" }
+]

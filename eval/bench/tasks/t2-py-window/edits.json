@@ -1,0 +1,38 @@
+[
+  {
+    "file": "sensorlog/cli.py",
+    "find": "from .reader import parse_time, read_readings\n",
+    "put": "from .reader import read_readings\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    stats.add_argument(\"--since\", help=\"only readings at or after this timestamp\")\n    stats.add_argument(\"--until\", help=\"only readings before this timestamp\")\n",
+    "put": ""
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "def time_of(text):\n    try:\n        return parse_time(text)\n    except ValueError:\n        raise CommandError(\"invalid timestamp: %s\" % text, 2)\n\n\n",
+    "put": ""
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    since = time_of(args.since) if args.since is not None else None\n    until = time_of(args.until) if args.until is not None else None\n",
+    "put": ""
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "select(readings, sensor=args.sensor, since=since, until=until)",
+    "put": "select(readings, sensor=args.sensor)"
+  },
+  {
+    "file": "sensorlog/clean.py",
+    "find": "def select(readings, sensor=None, since=None, until=None):\n    \"\"\"The readings of one sensor (None: all sensors) with since <= timestamp < until (None: no limit).\"\"\"\n",
+    "put": "def select(readings, sensor=None):\n    \"\"\"The readings of one sensor (None: all sensors).\"\"\"\n"
+  },
+  {
+    "file": "sensorlog/clean.py",
+    "find": "        if since is not None and timestamp < since:\n            continue\n        if until is not None and timestamp >= until:\n            continue\n",
+    "put": ""
+  },
+  { "remove": "tests/test_window.py" }
+]

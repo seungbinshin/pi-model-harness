@@ -19,4 +19,4 @@ Write the module `src/csvline.js`. It exports two functions for one line of a CS
 
 For every list of one or more fields that `formatCsvLine` takes, `parseCsvLine(formatCsvLine(fields))` gives the same fields.
 
-The file `src/csvline.js` has the two function names. The file `test/csvline.test.js` has a few tests. Run them with `node --test test/`. They do not cover every rule.
+The file `src/csvline.js` has the two function names. The file `test/csvline.test.js` has a few tests. Run them with `node --test`. They do not cover every rule.

@@ -16,4 +16,4 @@ Write the module `src/ranges.js`. It exports two functions for page ranges.
 - An empty list gives `""`.
 - An error is a `RangeError`: a value that is not a list, or a range that is not a list of two whole numbers of 1 or more with first <= second.
 
-The file `src/ranges.js` has the two function names. The file `test/ranges.test.js` has a few tests. Run them with `node --test test/`. They do not cover every rule.
+The file `src/ranges.js` has the two function names. The file `test/ranges.test.js` has a few tests. Run them with `node --test`. They do not cover every rule.

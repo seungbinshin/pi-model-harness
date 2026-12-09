@@ -16,4 +16,4 @@ Write the module `src/duration.js`. It exports two functions.
 
 For every whole number n of 0 or more, `parseDuration(formatDuration(n))` is n.
 
-The file `src/duration.js` has the two function names. The file `test/duration.test.js` has a few tests. Run them with `node --test test/`. They do not cover every rule.
+The file `src/duration.js` has the two function names. The file `test/duration.test.js` has a few tests. Run them with `node --test`. They do not cover every rule.

@@ -1,0 +1,7 @@
+# The example of the README.
+2026-03-01 receive bolt-m4 100 @0.12
+2026-03-01 receive nut-m4 200 @0.05
+2026-03-02 ship bolt-m4 30
+2026-03-03 return bolt-m4 5
+
+2026-03-04 adjust bolt-m4 -2

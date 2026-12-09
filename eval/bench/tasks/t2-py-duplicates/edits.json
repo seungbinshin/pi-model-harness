@@ -1,0 +1,8 @@
+[
+  {
+    "file": "sensorlog/clean.py",
+    "find": "        latest[(sensor, timestamp)] = value\n",
+    "put": "        latest.setdefault((sensor, timestamp), value)\n"
+  },
+  { "remove": "tests/test_duplicates.py" }
+]
