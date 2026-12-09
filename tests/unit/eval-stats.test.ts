@@ -128,10 +128,13 @@ test("decisions: one for each variant that is not the baseline; a different task
 
 test("toMarkdown prints every column, with - for a missing figure and never NaN, null or undefined", () => {
 	const text = toMarkdown(summarize(sample()));
-	assert.ok(text.includes("| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |"), text);
+	assert.ok(text.includes("| Task | Runs | Success | Score | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |"), text);
 	const row = text.split("\n").find((line) => line.startsWith("| b | 2 | 0% |")) ?? "";
 	assert.ok(row, text);
-	assert.equal(row.split("|").map((cell) => cell.trim())[6], "-");
+	const cells = row.split("|").map((cell) => cell.trim());
+	assert.equal(cells[4], "-"); // Score: the sample has no score
+	assert.equal(cells[7], "-"); // Tokens: task b has no token figures
+	assert.equal(text.split("\n").find((line) => line.startsWith("|---"))?.split("|").length, cells.length);
 	assert.ok(text.includes("| (all) | 4 | 50% |"), text);
 	assert.doesNotMatch(text, /NaN|null|undefined/);
 });
@@ -144,4 +147,43 @@ test("toMarkdown prints a decision table for a model with a variant that is not 
 	const onlyBaseline = toMarkdown(summarize(sample("default")), { baseline: "default" });
 	assert.match(onlyBaseline, /No decision: the results have no variant other than the baseline "default"\./);
 	for (const text of [both, alone, onlyBaseline]) assert.doesNotMatch(text, /NaN|null|undefined/);
+});
+
+test("summarize: the score mean of a scored task counts a run without a score as 0; a task with no score gives null", () => {
+	const records = [
+		record("t", 1, { variant: "a", success: false, phase: "check", checkExit: 1, checkPassed: 2, checkTotal: 4 }),
+		record("t", 2, { variant: "a", success: false, phase: "pi-timeout", checkExit: null, checkPassed: null, checkTotal: null }),
+		record("t", 1, { variant: "b", checkPassed: 4, checkTotal: 4 }),
+		record("u", 1, { variant: "a" }),
+	];
+	const of = (variant: string, task: string) => summarize(records).find((s) => s.variant === variant && s.task === task);
+	assert.equal(of("a", "t")?.scoreMean, 0.25);
+	assert.equal(of("b", "t")?.scoreMean, 1);
+	assert.equal(of("a", "u")?.scoreMean, null);
+	assert.equal(of("a", "(all)")?.scoreMean, 0.25); // the two runs of "t"; "u" is not a scored task
+	assert.equal(of("b", "(all)")?.scoreMean, 1);
+});
+
+test("summarize: a task is scored for one model only when that model has a score for it", () => {
+	const records = [record("t", 1, { model: "m1", checkPassed: 1, checkTotal: 2 }), record("t", 1, { model: "m2", success: false })];
+	const all = summarize(records);
+	assert.equal(all.find((s) => s.model === "m1" && s.task === "t")?.scoreMean, 0.5);
+	assert.equal(all.find((s) => s.model === "m2" && s.task === "t")?.scoreMean, null);
+});
+
+test("summarize: a score that is not valid is not a score", () => {
+	const records = [record("t", 1, { checkPassed: 3, checkTotal: 0 }), record("t", 2, { checkPassed: "2", checkTotal: 4 })];
+	assert.equal(summarize(records).find((s) => s.task === "t")?.scoreMean, null);
+});
+
+test("toMarkdown: the Score column is after Success, in percent, and - for a task without a score", () => {
+	const records = [
+		record("t", 1, { variant: "a", success: false, checkPassed: 1, checkTotal: 4 }),
+		record("u", 1, { variant: "a" }),
+	];
+	const md = toMarkdown(summarize(records), { baseline: "a" });
+	assert.match(md, /\| Task \| Runs \| Success \| Score \| Turns \|/);
+	assert.match(md, /\| t \| 1 \| 0% \| 25% \|/);
+	assert.match(md, /\| u \| 1 \| 100% \| - \|/);
+	assert.doesNotMatch(md, /NaN|null|undefined/);
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Evaluation runner of pi-model-harness. It sends a task set through stock pi with one profile variant and writes one record for each run.
 // A task is a directory with prompt.md (the prompt), setup.sh (it prepares the empty work directory) and check.sh (exit status 0: success).
+// check.sh can write a score "passed/total" to the file $SCORE_FILE. A task can list files of the work directory in artifacts.txt.
 // Runs go one after the other. A record has figures only: no prompt text and no tool output.
 //
 // Usage: node eval/run.mjs --model <served id> [options]
@@ -10,12 +11,13 @@
 //   --label <name>            variant name in the results. Default: "default", "current", or the last part of the directory path
 //   --repeat <n>              runs for each task. Default 3
 //   --tasks-dir <dir>         task set. Default: eval/tasks of this repository
-//   --tasks <a,b>             task ids (directory names), run in this order. Default: every task of the task set, sorted by name
+//   --tasks <a,b*>            task ids (directory names), run in this order. An id that ends with * is a prefix. Default: every task, sorted by name
 //   --agent-dir <dir>         pi agent directory that has model-harness/config.json. Default: PI_CODING_AGENT_DIR, or ~/.pi/agent
 //   --out <dir>               results root. Default: eval/results of this repository
 //   --timeout-ms <n>          time limit of one pi run. Default 900000
 //   --shell <path>            bash for setup.sh and check.sh
 //   --keep-events             also save the pi JSON lines as <task>-<n>.events.jsonl (this file has prompts and tool output)
+//   --keep-artifacts          also copy the files that the artifacts.txt of a task lists to <task>-<n>.artifacts/ (these files are model output)
 // Record: <out>/<YYYY-MM-DD>/<model>/<variant>/<task>-<n>.jsonl. Exit status: 0 when every run was recorded, 2 for a usage or setup problem.
 // PI_PACKAGE_DIR: the folder of the pi package, when it is not found automatically. PI_BIN: another pi to run (as in tests/run.mjs).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -28,6 +30,7 @@ import { checkConfig, decodeText } from "../extensions/model-harness/profile.ts"
 import { findPiPackage, piInvocation } from "../scripts/lib/pi-command.mjs";
 import { countHarnessLog, countHexaEvents, createEventCounter } from "./lib/events.mjs";
 import { findBash, runScript } from "./lib/shell.mjs";
+import { copyArtifacts, parseArtifactList, parseScore, selectTasks } from "./lib/tasks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT_TIMEOUT_MS = 120000;
@@ -49,9 +52,11 @@ const VALUE_OPTIONS = ["--model", "--variant", "--label", "--repeat", "--tasks-d
 /** @type {Record<string, string>} */
 const opt = {};
 let keepEvents = false;
+let keepArtifacts = false;
 for (let i = 0; i < argv.length; i++) {
 	const a = argv[i];
 	if (a === "--keep-events") keepEvents = true;
+	else if (a === "--keep-artifacts") keepArtifacts = true;
 	else if (VALUE_OPTIONS.includes(a)) {
 		if (i + 1 >= argv.length) fail(`${a} needs a value. See --help.`);
 		opt[a] = argv[++i];
@@ -76,10 +81,20 @@ const isDirectory = (path) => {
 // --- Tasks ---
 const tasksDir = resolvePath(opt["--tasks-dir"] ?? join(root, "eval", "tasks"));
 if (!isDirectory(tasksDir)) fail(`the task set ${tasksDir} is not there.`);
-const taskIds = opt["--tasks"] ? opt["--tasks"].split(",").map((t) => t.trim()).filter(Boolean) : readdirSync(tasksDir).filter((t) => isDirectory(join(tasksDir, t))).sort();
+const allTasks = readdirSync(tasksDir).filter((t) => isDirectory(join(tasksDir, t))).sort();
+let taskIds = allTasks;
+if (opt["--tasks"]) {
+	try {
+		taskIds = selectTasks(allTasks, opt["--tasks"].split(",").map((t) => t.trim()).filter(Boolean));
+	} catch (error) {
+		fail(`${error.message} in ${tasksDir}.`);
+	}
+}
 if (taskIds.length === 0) fail(`no task in ${tasksDir}.`);
 /** @type {Map<string, string>} task id -> prompt text */
 const prompts = new Map();
+/** @type {Map<string, string[]>} task id -> the paths of its artifacts.txt */
+const artifactLists = new Map();
 for (const id of taskIds) {
 	const dir = join(tasksDir, id);
 	if (!isDirectory(dir)) fail(`the task ${id} is not there: ${dir}.`);
@@ -89,6 +104,13 @@ for (const id of taskIds) {
 	if (!prompt) fail(`the prompt.md of the task ${id} is empty.`);
 	if (prompt.startsWith("/")) fail(`the prompt.md of the task ${id} starts with "/". pi runs such a prompt as a command.`);
 	prompts.set(id, prompt);
+	if (existsSync(join(dir, "artifacts.txt"))) {
+		try {
+			artifactLists.set(id, parseArtifactList(decodeText(readFileSync(join(dir, "artifacts.txt")))));
+		} catch (error) {
+			fail(`the task ${id}: ${error.message}.`);
+		}
+	}
 }
 
 // --- Agent directory and config.json ---
@@ -271,14 +293,16 @@ async function runOne(task, n) {
 	current.dirs = [work, scratch];
 	const started = Date.now();
 	const startedAt = new Date(started).toISOString();
-	const scriptEnv = { ...process.env, TASK_DIR: taskDir };
+	// check.sh can write its score "passed/total" to this file. It is outside the work directory: pi does not see it.
+	const scoreFile = join(scratch, "score.txt");
+	const scriptEnv = { ...process.env, TASK_DIR: taskDir, SCORE_FILE: scoreFile };
 	let cause = "";
 	let errorNote = "";
 
 	const setup = runScript(bash, join(taskDir, "setup.sh"), { cwd: work, env: scriptEnv, timeoutMs: SCRIPT_TIMEOUT_MS });
 	await settle();
 	/** @type {Record<string, unknown>} */
-	let figures = { wallMs: null, success: false, phase: "setup", checkExit: null, piExit: null, timedOut: null, turns: null, toolCalls: null, errorTurns: null, inputTokens: null, outputTokens: null, repairs: null, budget: null, hexaharness: null, extensionErrors: null };
+	let figures = { wallMs: null, success: false, phase: "setup", checkExit: null, checkPassed: null, checkTotal: null, artifacts: null, piExit: null, timedOut: null, turns: null, toolCalls: null, errorTurns: null, inputTokens: null, outputTokens: null, repairs: null, budget: null, hexaharness: null, extensionErrors: null };
 	if (setup.status !== 0) cause = `setup.sh ${setup.timedOut ? "timed out" : `exit ${setup.status}`}${setup.stderrTail ? `: ${lastLine(setup.stderrTail)}` : ""}`;
 	else {
 		const logFile = join(scratch, "harness.log");
@@ -310,11 +334,17 @@ async function runOne(task, n) {
 			const check = runScript(bash, join(taskDir, "check.sh"), { cwd: work, env: scriptEnv, timeoutMs: SCRIPT_TIMEOUT_MS });
 			await settle();
 			figures.checkExit = check.status;
+			// The score is read also after a check that failed or passed its time limit: the file has the cases that ended.
+			const score = existsSync(scoreFile) ? parseScore(readFileSync(scoreFile, "utf8")) : null;
+			if (score) Object.assign(figures, { checkPassed: score.passed, checkTotal: score.total });
 			if (check.status === 0) Object.assign(figures, { phase: "done", success: true });
 			else cause = `check.sh ${check.timedOut ? "timed out" : `exit ${check.status}`}${check.stderrTail ? `: ${lastLine(check.stderrTail)}` : ""}`;
 			if (run.exit !== 0) cause = `${cause ? `${cause}; ` : ""}pi exit ${run.exit}`;
 		}
 		figures.hexaharness = countHexaEvents(join(work, ".hexaharness", "events"));
+		// Kept for a person to look at: after every pi step, also one that passed its time limit.
+		const list = artifactLists.get(task);
+		if (keepArtifacts && list) figures.artifacts = copyArtifacts(work, join(outDir, `${safe(task)}-${n}.artifacts`), list);
 	}
 	const { extensionErrors, ...rest } = figures;
 	const record = { schema: 1, task, n, model, variant: label, startedAt, ...rest, extensionErrors };
@@ -324,16 +354,21 @@ async function runOne(task, n) {
 	removeDirs(current.dirs);
 	current.dirs = [];
 	const seconds = ((Date.now() - started) / 1000).toFixed(1);
-	console.log(`${record.success ? "PASS" : "FAIL"}  ${task}  ${n}  ${record.phase}  ${seconds} s${cause ? `  (${cause})` : ""}${errorNote ? `  ${errorNote}` : ""}`);
+	const scoreNote = record.checkTotal === null ? "" : `  score ${record.checkPassed}/${record.checkTotal}`;
+	console.log(`${record.success ? "PASS" : "FAIL"}  ${task}  ${n}  ${record.phase}  ${seconds} s${scoreNote}${cause ? `  (${cause})` : ""}${errorNote ? `  ${errorNote}` : ""}`);
 }
 
 /**
- * Removes the record files of a task that an earlier call of the same day, model and variant left: <task>-<n>.jsonl and <task>-<n>.events.jsonl.
- * The records of one task are then always the records of one runner call. The full file name must match: task "a" keeps the records of task "a-1".
+ * Removes the record files of a task that an earlier call of the same day, model and variant left: <task>-<n>.jsonl and <task>-<n>.events.jsonl,
+ * and the kept artifacts <task>-<n>.artifacts/. The records of one task are then always the records of one runner call.
+ * The full file name must match: task "a" keeps the records of task "a-1".
  */
 function replaceEarlierRecords(task) {
 	if (!existsSync(outDir)) return;
-	const own = new RegExp(`^${safe(task).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d+(\\.events)?\\.jsonl$`);
+	const name = safe(task).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const own = new RegExp(`^${name}-\\d+(\\.events)?\\.jsonl$`);
+	const kept = new RegExp(`^${name}-\\d+\\.artifacts$`);
+	for (const f of readdirSync(outDir).filter((f) => kept.test(f))) rmSync(join(outDir, f), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 	const files = readdirSync(outDir).filter((f) => own.test(f));
 	for (const f of files) rmSync(join(outDir, f), { force: true });
 	if (files.length > 0) console.log(`replaced ${files.length} earlier record file(s) of ${task}`);

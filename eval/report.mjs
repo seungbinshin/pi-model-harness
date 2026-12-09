@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Report of evaluation runs. It reads every record (*.jsonl, not *.events.jsonl) under the results directory,
-// and prints one table for each model + variant (medians; a missing figure is "-") and, for each variant that is not the baseline,
+// Report of evaluation runs. It reads every record (*.jsonl, not *.events.jsonl, and no file of a kept <task>-<n>.artifacts directory)
+// under the results directory, and prints one table for each model + variant (medians; a missing figure is "-") and, for each variant that is not the baseline,
 // the decision: adopt, do not adopt, or no decision, with the reason.
 // Adoption rule: the success rate is not lower than the baseline, and the token median or the turn median is lower.
 //
@@ -44,8 +44,10 @@ const dir = resolvePath(positional[0]);
 function* recordFiles(path) {
 	for (const name of readdirSync(path).sort()) {
 		const file = join(path, name);
-		if (statSync(file).isDirectory()) yield* recordFiles(file);
-		else if (name.endsWith(".jsonl") && !name.endsWith(".events.jsonl")) yield file;
+		if (statSync(file).isDirectory()) {
+			// The files of a kept artifacts directory are model output, not records.
+			if (!name.endsWith(".artifacts")) yield* recordFiles(file);
+		} else if (name.endsWith(".jsonl") && !name.endsWith(".events.jsonl")) yield file;
 	}
 }
 

@@ -908,6 +908,79 @@ test("E3", async () => {
 			`runASeconds=${secondsA.toFixed(1)} commandOfStoppedPiRan=${existsSync(marker)} ${(runA.stderr || runB.stderr || runC.stderr || "").trim().split("\n").pop() ?? ""}`);
 });
 
+/** A task set for the score, the artifacts and the comparison tool: s-score (score 1/2, two listed artifacts), s-full (score 2/2), x-other (no score). */
+function scoreTasks(name) {
+	const dir = join(temp, name);
+	const task = (id, files) => {
+		mkdirSync(join(dir, id), { recursive: true });
+		for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, id, file), text);
+	};
+	const prompt = "EVAL-WRITE-ANSWER Write the file answer.txt with the text 42.\n";
+	task("s-score", {
+		"prompt.md": prompt,
+		"setup.sh": "printf 'not a record\\n' > extra.jsonl\n",
+		"check.sh": 'printf \'1/2\\n\' > "$SCORE_FILE"\nexit 1\n',
+		"artifacts.txt": "# files for a person to look at\nanswer.txt\nextra.jsonl\nnot-written.txt\n",
+	});
+	task("s-full", { "prompt.md": prompt, "setup.sh": "true\n", "check.sh": 'printf \'2/2\\n\' > "$SCORE_FILE"\n' });
+	task("x-other", { "prompt.md": prompt, "setup.sh": "true\n", "check.sh": "true\n" });
+	return dir;
+}
+/** The directory of the records of the default variant: <out>/<date>/big-latest/<variant>. */
+const recordDir = (out, variant = "default") => join(out, existsSync(out) ? readdirSync(out)[0] ?? "" : "", "big-latest", variant);
+const listDir = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
+
+test("E4", () => {
+	reset();
+	const tasks = scoreTasks("eval-score-tasks");
+	const out = join(temp, "eval-results-score");
+	const call = ["--model", "big-latest", "--tasks-dir", tasks, "--repeat", "1", "--agent-dir", agentDir, "--out", out];
+	const run = evalTool("run.mjs", [...call, "--tasks", "s-*"]);
+	const score = evalRecord(out, "default", "s-score", 1);
+	const full = evalRecord(out, "default", "s-full", 1);
+	const other = evalRecord(out, "default", "x-other", 1);
+	const json = reportJson(out);
+	const md = evalTool("report.mjs", [out, "--format", "md"]);
+	const mean = (task) => (json.summaries ?? []).find((s) => s.task === task)?.scoreMean;
+	const noMatch = evalTool("run.mjs", [...call, "--tasks", "nope-*"]);
+	check("E4", "a check writes a score, the report has the Score column, and a task pattern selects tasks",
+		run.status === 0 && score?.checkPassed === 1 && score.checkTotal === 2 && score.success === false && score.artifacts === null &&
+			full?.checkPassed === 2 && full.checkTotal === 2 && full.success === true && other === undefined &&
+			mean("s-score") === 0.5 && mean("s-full") === 1 && mean("(all)") === 0.75 && md.stdout.includes("| Score |") && md.stdout.includes("| s-score | 1 | 0% | 50% |") &&
+			noMatch.status === 2 && /no task matches nope-\*/.test(noMatch.stderr),
+		`exit=${run.status} s-score=${score?.checkPassed}/${score?.checkTotal},${score?.success},artifacts=${score?.artifacts} s-full=${full?.checkPassed}/${full?.checkTotal},${full?.success} x-other=${other ? "recorded" : "no record"} ` +
+			`means=${mean("s-score")},${mean("s-full")},${mean("(all)")} scoreColumn=${md.stdout.includes("| s-score | 1 | 0% | 50% |")} noMatch=${noMatch.status} ${(run.stderr || noMatch.stderr || "").trim().split("\n").pop() ?? ""}`);
+});
+
+test("E5", () => {
+	reset();
+	const tasks = scoreTasks("eval-artifact-tasks");
+	const out = join(temp, "eval-results-artifacts");
+	const call = ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "s-*", "--agent-dir", agentDir];
+	const runA = evalTool("run.mjs", [...call, "--out", out, "--keep-artifacts", "--repeat", "2"]);
+	const kept = join(recordDir(out), "s-score-2.artifacts");
+	const answer = existsSync(join(kept, "answer.txt")) ? readFileSync(join(kept, "answer.txt"), "utf8").trim() : "";
+	const keptFiles = listDir(kept);
+	const scoreA = evalRecord(out, "default", "s-score", 2);
+	const fullA = evalRecord(out, "default", "s-full", 1);
+	const reportA = reportJson(out); // extra.jsonl in the artifacts directory is not a record: no warning
+	const runB = evalTool("run.mjs", [...call, "--out", out, "--keep-artifacts", "--repeat", "1"]);
+	const afterB = listDir(recordDir(out));
+	const outC = join(temp, "eval-results-no-artifacts");
+	const runC = evalTool("run.mjs", [...call, "--out", outC, "--repeat", "1"]);
+	const scoreC = evalRecord(outC, "default", "s-score", 1);
+	const filesC = listDir(recordDir(outC));
+	writeFileSync(join(tasks, "s-score", "artifacts.txt"), "answer.txt\n../x\n");
+	const runD = evalTool("run.mjs", [...call, "--out", join(temp, "eval-results-bad-list"), "--repeat", "1"]);
+	check("E5", "kept artifacts: the listed files are copied, a later call removes them, and a path that leaves the work directory stops the runner",
+		runA.status === 0 && answer === "42" && keptFiles.join() === "answer.txt,extra.jsonl" && scoreA?.artifacts === 2 && fullA?.artifacts === null && reportA.status === 0 && reportA.stderr === "" &&
+			runB.status === 0 && afterB.includes("s-score-1.artifacts") && !afterB.includes("s-score-2.artifacts") && !afterB.includes("s-score-2.jsonl") &&
+			runC.status === 0 && scoreC?.artifacts === null && filesC.length > 0 && !filesC.some((f) => f.endsWith(".artifacts")) &&
+			runD.status === 2 && /s-score/.test(runD.stderr) && /relative path inside the work directory/.test(runD.stderr),
+		`exit=${runA.status}/${runB.status}/${runC.status}/${runD.status} kept=${keptFiles} answer=${JSON.stringify(answer)} artifacts=${scoreA?.artifacts}/${fullA?.artifacts}/${scoreC?.artifacts} reportStderr=${JSON.stringify(reportA.stderr)} ` +
+			`afterSecondCall=${afterB} withoutFlag=${filesC} ${(runA.stderr || runD.stderr || "").trim().split("\n").pop() ?? ""}`);
+});
+
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.
 const probe = (args) => spawnSync(process.execPath, [join(root, "scripts", "probe-endpoint.mjs"), ...args], { cwd: work, encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, timeout: TIMEOUT });
 const suggestion = (report) => {

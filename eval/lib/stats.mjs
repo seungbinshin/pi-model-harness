@@ -7,6 +7,8 @@
  * @property {string} model
  * @property {string} variant
  * @property {boolean} success
+ * @property {number | null} [checkPassed]   the score that check.sh wrote: passed checks
+ * @property {number | null} [checkTotal]    the score that check.sh wrote: all checks
  * @property {number | null} [wallMs]
  * @property {number | null} [turns]
  * @property {number | null} [toolCalls]
@@ -25,6 +27,7 @@
  * @property {string} task                       a task id, or "(all)"
  * @property {number} runs
  * @property {number} successRate                0 to 1
+ * @property {number | null} scoreMean            the mean score (0 to 1) of the runs of scored tasks; null when no task is scored
  * @property {number | null} turnsMedian
  * @property {number | null} toolCallsMedian
  * @property {number | null} tokensMedian         input plus output tokens
@@ -54,21 +57,29 @@ export function median(values) {
 /** The token figure of a run: input plus output, null when the run has neither. */
 const tokensOf = (r) => (isNum(r.inputTokens) || isNum(r.outputTokens) ? (isNum(r.inputTokens) ? r.inputTokens : 0) + (isNum(r.outputTokens) ? r.outputTokens : 0) : null);
 
+/** The score of a run as a part of 1, or null when the run has no valid score. */
+const scoreOf = (r) =>
+	Number.isInteger(r.checkPassed) && Number.isInteger(r.checkTotal) && r.checkTotal >= 1 && r.checkPassed >= 0 && r.checkPassed <= r.checkTotal ? r.checkPassed / r.checkTotal : null;
+
 /** A median of every run that has the figure. */
 const medianOf = (records, figure) => median(records.map(figure).filter(isNum));
 
 /**
  * @param {string} model @param {string} variant @param {string} task @param {RunRecord[]} records
+ * @param {Set<string>} scoredTasks the tasks of this model that have a score in one or more runs of any variant
  * @returns {Summary}
  */
-function summaryOf(model, variant, task, records) {
+function summaryOf(model, variant, task, records, scoredTasks) {
 	const withHexa = records.filter((r) => r.hexaharness && typeof r.hexaharness === "object");
+	// A run of a scored task that has no score (a check that did not run or did not end) counts 0.
+	const scoredRuns = records.filter((r) => scoredTasks.has(r.task));
 	return {
 		model,
 		variant,
 		task,
 		runs: records.length,
 		successRate: records.filter((r) => r.success === true).length / records.length,
+		scoreMean: scoredRuns.length === 0 ? null : scoredRuns.reduce((sum, r) => sum + (scoreOf(r) ?? 0), 0) / scoredRuns.length,
 		turnsMedian: medianOf(records, (r) => r.turns),
 		toolCallsMedian: medianOf(records, (r) => r.toolCalls),
 		tokensMedian: medianOf(records, tokensOf),
@@ -83,6 +94,7 @@ const num = (value) => (isNum(value) ? value : 0);
 
 /**
  * Groups run records. One Summary for each model + variant + task, and one with the task "(all)" for each model + variant.
+ * The score mean: a task is a scored task of a model when one or more of its runs (of any variant) has a score.
  * Order: model, variant, task; "(all)" last.
  * @param {RunRecord[]} records
  * @returns {Summary[]}
@@ -95,11 +107,19 @@ export function summarize(records) {
 		if (!groups.has(key)) groups.set(key, { model: r.model, variant: r.variant, records: [] });
 		groups.get(key)?.records.push(r);
 	}
+	/** @type {Map<string, Set<string>>} model -> the tasks with a score in one or more runs */
+	const scored = new Map();
+	for (const r of records) {
+		if (scoreOf(r) === null) continue;
+		if (!scored.has(r.model)) scored.set(r.model, new Set());
+		scored.get(r.model)?.add(r.task);
+	}
 	const out = [];
 	for (const g of [...groups.values()].sort((a, b) => order(a.model, b.model) || order(a.variant, b.variant))) {
+		const scoredTasks = scored.get(g.model) ?? new Set();
 		const tasks = [...new Set(g.records.map((r) => r.task))].sort(order);
-		for (const task of tasks) out.push(summaryOf(g.model, g.variant, task, g.records.filter((r) => r.task === task)));
-		out.push(summaryOf(g.model, g.variant, ALL, g.records));
+		for (const task of tasks) out.push(summaryOf(g.model, g.variant, task, g.records.filter((r) => r.task === task), scoredTasks));
+		out.push(summaryOf(g.model, g.variant, ALL, g.records, scoredTasks));
 	}
 	return out;
 }
@@ -161,10 +181,10 @@ export function decisions(summaries, baselineVariant) {
 }
 
 const cell = (text) => String(text).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-const HEADER = "| Task | Runs | Success | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |";
+const HEADER = "| Task | Runs | Success | Score | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |";
 
 /**
- * One table for each model + variant (medians; a missing figure is "-"), with a last row "(all)".
+ * One table for each model + variant (medians; a missing figure is "-"; Score is the mean score in percent), with a last row "(all)".
  * For each model with a variant that is not the baseline: a decision table.
  * @param {Summary[]} summaries
  * @param {{ baseline?: string }} [options]
@@ -177,9 +197,9 @@ export function toMarkdown(summaries, { baseline = "default" } = {}) {
 	for (const model of models) {
 		const variants = [...new Set(summaries.filter((s) => s.model === model).map((s) => s.variant))];
 		for (const variant of variants) {
-			lines.push(`## ${cell(model)} / ${cell(variant)}`, "", HEADER, "|---|---|---|---|---|---|---|---|---|---|---|");
+			lines.push(`## ${cell(model)} / ${cell(variant)}`, "", HEADER, "|---|---|---|---|---|---|---|---|---|---|---|---|");
 			for (const s of summaries.filter((x) => x.model === model && x.variant === variant)) {
-				const cells = [s.task, s.runs, percent(s.successRate), figure(s.turnsMedian), figure(s.toolCallsMedian), figure(s.tokensMedian), figure(s.wallSecondsMedian), s.repairs, s.budgetStops, s.errorRuns, figure(s.harnessEvents)];
+				const cells = [s.task, s.runs, percent(s.successRate), isNum(s.scoreMean) ? percent(s.scoreMean) : "-", figure(s.turnsMedian), figure(s.toolCallsMedian), figure(s.tokensMedian), figure(s.wallSecondsMedian), s.repairs, s.budgetStops, s.errorRuns, figure(s.harnessEvents)];
 				lines.push(`| ${cells.map(cell).join(" | ")} |`);
 			}
 			lines.push("");
