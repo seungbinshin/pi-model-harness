@@ -1044,6 +1044,10 @@ test("C1", () => {
 	const call = ["--model", "big-latest", "--tasks-dir", tasks, "--tasks", "s-score,n-none", "--agent-dir", agentDir, "--out", out, "--keep-artifacts", "--repeat", "2"];
 	const runA = evalTool("run.mjs", [...call, "--label", "variant-alpha"]);
 	const runB = evalTool("run.mjs", [...call, "--label", "variant-beta"]);
+	// A record of another variant, with the name of an object method, is in the results also. The tool must not stop on it.
+	const otherVariant = join(recordDir(out, "variant-alpha"), "..", "toString");
+	mkdirSync(otherVariant, { recursive: true });
+	writeFileSync(join(otherVariant, "s-score-1.jsonl"), `${JSON.stringify({ schema: 1, task: "s-score", n: 1, model: "big-latest", variant: "toString", startedAt: "2026-01-01T00:00:00.000Z", artifacts: 1 })}\n`);
 	const pageCall = [out, "--model", "big-latest", "--a", "variant-alpha", "--b", "variant-beta", "--tasks-dir", tasks, "--tasks", "s-*"];
 	const page = evalTool("compare.mjs", [...pageCall, "--seed", "7"]);
 	const dir = join(out, "compare-big-latest-variant-alpha-vs-variant-beta");
@@ -1090,6 +1094,20 @@ test("C1", () => {
 		`exit=${runA.status}/${runB.status}/${page.status}/${score.status}/${table.status}/${unknown.status}/${again.status}/${noRuns.status}/${usage.status} html42=${html.includes("42")} prompt=${html.includes("EVAL-WRITE-ANSWER")} ` +
 			`variantInPage=${variantInPage} variantInOutput=${variantInOutput} key=${key.a},${key.b},${key.model},${key.seed} pairs=${pairs} total=${JSON.stringify(total)} sameKey=${sameKey} none=${noneRecord?.artifacts},${nonePage.status},noFile=${noFile} ` +
 			`${(page.stderr || score.stderr || table.stderr || "").trim().split("\n").pop() ?? ""} | ${(unknown.stderr ?? "").trim()} | ${(noRuns.stderr ?? "").trim()} | ${(usage.stderr ?? "").trim()}`);
+});
+
+test("B1", () => {
+	// The bench pack of this repository, with no model: each task is run without and with its reference solution.
+	// A task that needs a program that is not installed here (Python, Icarus Verilog) is "no tool", not a failure.
+	const run = spawnSync(process.execPath, [join(root, "eval", "validate.mjs")], { cwd: work, encoding: "utf8", timeout: 600000 });
+	const lines = (run.stdout ?? "").split("\n");
+	const okCount = lines.filter((line) => /^ok +\S/.test(line)).length;
+	const noTool = lines.filter((line) => /^no tool +\S/.test(line)).length;
+	const failed = lines.filter((line) => /^FAIL +\S/.test(line));
+	const tasks = readdirSync(join(root, "eval", "bench", "tasks")).length;
+	check("B1", "every task of the bench pack fails before its solution and passes with it",
+		run.status === 0 && failed.length === 0 && okCount >= 1 && okCount + noTool === tasks,
+		`exit=${run.status} ok=${okCount} noTool=${noTool} failed=${failed.length} tasks=${tasks} ${failed.slice(0, 3).join(" | ")} ${(run.stderr ?? "").trim().split("\n").pop() ?? ""}`);
 });
 
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.

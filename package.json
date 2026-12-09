@@ -1,6 +1,6 @@
 {
   "name": "pi-model-harness",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "pi extension that applies a per-model harness profile: prompt, tools, request fields, turn budget and reply repair. It follows the model in the main session and in subagents.",
   "keywords": ["pi-package", "pi-extension", "harness", "model-profile", "subagent"],
   "license": "MIT",

@@ -26,7 +26,7 @@ function sample(variant = "v", tasks = ["a", "b"]) {
 }
 
 const summary = (successRate: number, tokensMedian: number | null, turnsMedian: number | null) => ({
-	model: "m", variant: "v", task: "(all)", runs: 4, successRate, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, budgetStops: 0, errorRuns: 0, harnessEvents: null,
+	model: "m", variant: "v", task: "(all)", runs: 4, successRate, scoreMean: null, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, budgetStops: 0, errorRuns: 0, harnessEvents: null,
 });
 
 test("median: no value gives null; an even count gives the mean of the two middle values", () => {

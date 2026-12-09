@@ -6,11 +6,11 @@
 <title>Create your account: Fernlog</title>
 <style>
 :root {
-	color-scheme: light;
-	--serif: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, "Book Antiqua", Georgia, serif;
-	--sans: Seravek, "Gill Sans Nova", "Gill Sans", Ubuntu, Calibri, "Trebuchet MS", "DejaVu Sans", sans-serif;
-	--ground: #d9e2d4; --sheet: #f8faf5; --dot: #cbd6c5; --ink: #1c2a21; --muted: #4f6054; --edge: #7b8c7e;
-	--moss: #2a6842; --moss-dark: #1d4f31; --bad: #b3261e; --bad-bg: #fcefed;
+  color-scheme: light;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, "Book Antiqua", Georgia, serif;
+  --sans: Seravek, "Gill Sans Nova", "Gill Sans", Ubuntu, Calibri, "Trebuchet MS", "DejaVu Sans", sans-serif;
+  --ground: #d9e2d4; --sheet: #f8faf5; --dot: #cbd6c5; --ink: #1c2a21; --muted: #4f6054; --edge: #7b8c7e;
+  --moss: #2a6842; --moss-dark: #1d4f31; --bad: #b3261e; --bad-bg: #fcefed;
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 48px 16px; background: var(--ground); color: var(--ink); font: 17px/1.5 var(--sans); }
@@ -54,106 +54,106 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 a { color: var(--moss-dark); font-weight: 600; text-underline-offset: 3px; }
 
 @media (max-width: 560px) {
-	body { padding: 0; background: var(--sheet); }
-	.sheet { min-height: 100vh; padding: 30px 20px 36px 50px; border-radius: 0; box-shadow: none; }
-	.sheet::before { left: 12px; }
-	h1 { font-size: 1.85rem; }
+  body { padding: 0; background: var(--sheet); }
+  .sheet { min-height: 100vh; padding: 30px 20px 36px 50px; border-radius: 0; box-shadow: none; }
+  .sheet::before { left: 12px; }
+  h1 { font-size: 1.85rem; }
 }
 </style>
 </head>
 <body>
 <main class="sheet">
-	<p class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z"/><path d="M5 19 14 10"/></svg>Fernlog</p>
-	<h1>Create your account</h1>
+  <p class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z"/><path d="M5 19 14 10"/></svg>Fernlog</p>
+  <h1>Create your account</h1>
 
-	<form id="signup" novalidate>
-		<div class="field">
-			<label for="name">Full name</label>
-			<input id="name" name="name" type="text" autocomplete="name" required aria-describedby="name-error">
-			<p class="error" id="name-error" hidden>Enter your name.</p>
-		</div>
-		<div class="field">
-			<label for="email">Work email</label>
-			<input id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-hint email-error">
-			<p class="hint" id="email-hint">We send a confirmation link to this address.</p>
-			<p class="error" id="email-error" hidden>Enter an email address such as name@example.com.</p>
-		</div>
-		<div class="field">
-			<div class="row">
-				<label for="password">Password</label>
-				<button type="button" id="toggle-password" aria-pressed="false" aria-controls="password">Show password</button>
-			</div>
-			<input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="password-hint password-error">
-			<p class="hint" id="password-hint">12 characters or more.</p>
-			<p class="error" id="password-error" hidden>The password must have 12 characters or more.</p>
-		</div>
-		<div class="field">
-			<label for="team-size">Team size</label>
-			<select id="team-size" name="team-size">
-				<option>Only me</option>
-				<option>2 to 10</option>
-				<option>11 to 50</option>
-				<option>More than 50</option>
-			</select>
-		</div>
-		<div class="field check">
-			<input id="terms" name="terms" type="checkbox" required aria-describedby="terms-error">
-			<label for="terms">I agree to the terms of service.</label>
-			<p class="error" id="terms-error" hidden>You must agree to the terms.</p>
-		</div>
-		<button type="submit" class="submit">Create account</button>
-	</form>
+  <form id="signup" novalidate>
+    <div class="field">
+      <label for="name">Full name</label>
+      <input id="name" name="name" type="text" autocomplete="name" required aria-describedby="name-error">
+      <p class="error" id="name-error" hidden>Enter your name.</p>
+    </div>
+    <div class="field">
+      <label for="email">Work email</label>
+      <input id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-hint email-error">
+      <p class="hint" id="email-hint">We send a confirmation link to this address.</p>
+      <p class="error" id="email-error" hidden>Enter an email address such as name@example.com.</p>
+    </div>
+    <div class="field">
+      <div class="row">
+        <label for="password">Password</label>
+        <button type="button" id="toggle-password" aria-pressed="false" aria-controls="password">Show password</button>
+      </div>
+      <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="password-hint password-error">
+      <p class="hint" id="password-hint">12 characters or more.</p>
+      <p class="error" id="password-error" hidden>The password must have 12 characters or more.</p>
+    </div>
+    <div class="field">
+      <label for="team-size">Team size</label>
+      <select id="team-size" name="team-size">
+        <option>Only me</option>
+        <option>2 to 10</option>
+        <option>11 to 50</option>
+        <option>More than 50</option>
+      </select>
+    </div>
+    <div class="field check">
+      <input id="terms" name="terms" type="checkbox" required aria-describedby="terms-error">
+      <label for="terms">I agree to the terms of service.</label>
+      <p class="error" id="terms-error" hidden>You must agree to the terms.</p>
+    </div>
+    <button type="submit" class="submit">Create account</button>
+  </form>
 
-	<div id="success" tabindex="-1" hidden>
-		<h2>One more step</h2>
-		<p>Check your inbox to confirm your address.</p>
-	</div>
+  <div id="success" tabindex="-1" hidden>
+    <h2>One more step</h2>
+    <p>Check your inbox to confirm your address.</p>
+  </div>
 
-	<p class="signin">Already have an account? <a href="#">Sign in</a></p>
+  <p class="signin">Already have an account? <a href="#">Sign in</a></p>
 </main>
 <script>
 (() => {
-	const form = document.getElementById("signup");
-	const correct = {
-		name: (field) => field.value.trim() !== "",
-		email: (field) => field.value.trim() !== "" && field.checkValidity(),
-		password: (field) => field.value.length >= 12,
-		terms: (field) => field.checked,
-	};
-	const check = (id) => {
-		const field = document.getElementById(id);
-		const ok = correct[id](field);
-		document.getElementById(`${id}-error`).hidden = ok;
-		field.setAttribute("aria-invalid", String(!ok));
-		field.closest(".field").classList.toggle("bad", !ok);
-		return ok;
-	};
-	for (const id of Object.keys(correct)) {
-		const field = document.getElementById(id);
-		field.addEventListener("blur", () => check(id));
-		field.addEventListener(id === "terms" ? "change" : "input", () => {
-			if (field.getAttribute("aria-invalid") === "true") check(id);
-		});
-	}
-	form.addEventListener("submit", (event) => {
-		event.preventDefault();
-		const wrong = Object.keys(correct).filter((id) => !check(id));
-		if (wrong.length > 0) {
-			document.getElementById(wrong[0]).focus();
-			return;
-		}
-		form.hidden = true;
-		const success = document.getElementById("success");
-		success.hidden = false;
-		success.focus();
-	});
-	const toggle = document.getElementById("toggle-password");
-	toggle.addEventListener("click", () => {
-		const password = document.getElementById("password");
-		const show = password.type === "password";
-		password.type = show ? "text" : "password";
-		toggle.setAttribute("aria-pressed", String(show));
-	});
+  const form = document.getElementById("signup");
+  const correct = {
+    name: (field) => field.value.trim() !== "",
+    email: (field) => field.value.trim() !== "" && field.checkValidity(),
+    password: (field) => field.value.length >= 12,
+    terms: (field) => field.checked,
+  };
+  const check = (id) => {
+    const field = document.getElementById(id);
+    const ok = correct[id](field);
+    document.getElementById(`${id}-error`).hidden = ok;
+    field.setAttribute("aria-invalid", String(!ok));
+    field.closest(".field").classList.toggle("bad", !ok);
+    return ok;
+  };
+  for (const id of Object.keys(correct)) {
+    const field = document.getElementById(id);
+    field.addEventListener("blur", () => check(id));
+    field.addEventListener(id === "terms" ? "change" : "input", () => {
+      if (field.getAttribute("aria-invalid") === "true") check(id);
+    });
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const wrong = Object.keys(correct).filter((id) => !check(id));
+    if (wrong.length > 0) {
+      document.getElementById(wrong[0]).focus();
+      return;
+    }
+    form.hidden = true;
+    const success = document.getElementById("success");
+    success.hidden = false;
+    success.focus();
+  });
+  const toggle = document.getElementById("toggle-password");
+  toggle.addEventListener("click", () => {
+    const password = document.getElementById("password");
+    const show = password.type === "password";
+    password.type = show ? "text" : "password";
+    toggle.setAttribute("aria-pressed", String(show));
+  });
 })();
 </script>
 </body>

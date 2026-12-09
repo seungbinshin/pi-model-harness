@@ -55,7 +55,7 @@ test("signTest: the two-sided exact p value for k of n with the chance 0.5", () 
 	assert.ok(Math.abs(signTest(14, 20) - 0.1153183) < 1e-6);
 });
 
-const key = {
+const key: { a: string; b: string; pairs: { id: string; task: string; n: number; left: "a" | "b" }[] } = {
 	a: "default",
 	b: "current",
 	pairs: [

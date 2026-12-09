@@ -6,10 +6,10 @@
 <title>Kestrel Mail roadmap 2026</title>
 <style>
 :root {
-	color-scheme: light;
-	--face: "Avenir Next", Avenir, Montserrat, Corbel, "URW Gothic", "Century Gothic", "Segoe UI", system-ui, sans-serif;
-	--page: #f1f4f8; --paper: #ffffff; --ink: #131f3a; --muted: #4f5b75; --rule: #cfd6e2;
-	--blue: #1f4e9c; --red: #c92f3c; --red-bg: #fdf0f1; --grey: #66728c;
+  color-scheme: light;
+  --face: "Avenir Next", Avenir, Montserrat, Corbel, "URW Gothic", "Century Gothic", "Segoe UI", system-ui, sans-serif;
+  --page: #f1f4f8; --paper: #ffffff; --ink: #131f3a; --muted: #4f5b75; --rule: #cfd6e2;
+  --blue: #1f4e9c; --red: #c92f3c; --red-bg: #fdf0f1; --grey: #66728c;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.45 var(--face); }
@@ -55,111 +55,111 @@ h3 { margin: 0; font: 700 1.12rem/1.25 var(--face); }
 .ms.risk .note { border-top-color: #efc3c7; }
 
 @media (max-width: 1000px) {
-	.head { grid-template-columns: 1fr; padding: 32px 0 30px; }
-	.board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .head { grid-template-columns: 1fr; padding: 32px 0 30px; }
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
-	.wrap { padding: 0 16px 44px; }
-	.board { grid-template-columns: 1fr; }
-	.qh { min-height: 0; }
+  .wrap { padding: 0 16px 44px; }
+  .board { grid-template-columns: 1fr; }
+  .qh { min-height: 0; }
 }
 @media print {
-	body { background: none; font-size: 11pt; }
-	.airmail { display: none; }
-	.head { padding: 0 0 18pt; }
-	.board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.ms, .ms.risk { background: none; break-inside: avoid; border-color: #000; }
-	.ms.risk .status, .ms.risk .note { color: #000; }
-	.nowtag { background: none; color: #000; border: 1px solid #000; }
-	progress { border: 1px solid #000; }
+  body { background: none; font-size: 11pt; }
+  .airmail { display: none; }
+  .head { padding: 0 0 18pt; }
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ms, .ms.risk { background: none; break-inside: avoid; border-color: #000; }
+  .ms.risk .status, .ms.risk .note { color: #000; }
+  .nowtag { background: none; color: #000; border: 1px solid #000; }
+  progress { border: 1px solid #000; }
 }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-	<symbol id="i-shipped" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/><path d="M4.5 8.2 7 10.6 11.6 5.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-	<symbol id="i-progress" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2"/><path d="M8 2a6 6 0 0 1 0 12z" stroke="none"/></symbol>
-	<symbol id="i-planned" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" stroke-width="2"/></symbol>
-	<symbol id="i-risk" viewBox="0 0 16 16"><path d="M8 1 15.5 14.5H.5z"/><path d="M8 6v4.2M8 12.2v.3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-shipped" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/><path d="M4.5 8.2 7 10.6 11.6 5.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-progress" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2"/><path d="M8 2a6 6 0 0 1 0 12z" stroke="none"/></symbol>
+  <symbol id="i-planned" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" stroke-width="2"/></symbol>
+  <symbol id="i-risk" viewBox="0 0 16 16"><path d="M8 1 15.5 14.5H.5z"/><path d="M8 6v4.2M8 12.2v.3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></symbol>
 </svg>
 <div class="airmail" aria-hidden="true"></div>
 <div class="wrap">
 <header class="head">
-	<h1>Kestrel Mail roadmap 2026</h1>
-	<div id="summary">
-		<p class="share"><b>25%</b> <span>of the 8 milestones are shipped</span></p>
-		<progress max="8" value="2" aria-label="Shipped milestones"></progress>
-		<ul id="legend">
-			<li class="shipped"><svg class="ic" aria-hidden="true"><use href="#i-shipped"/></svg><span><b>2</b> shipped</span></li>
-			<li class="progress"><svg class="ic" aria-hidden="true"><use href="#i-progress"/></svg><span><b>2</b> in progress</span></li>
-			<li class="planned"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg><span><b>3</b> planned</span></li>
-			<li class="risk"><svg class="ic" aria-hidden="true"><use href="#i-risk"/></svg><span><b>1</b> at risk</span></li>
-		</ul>
-	</div>
+  <h1>Kestrel Mail roadmap 2026</h1>
+  <div id="summary">
+    <p class="share"><b>25%</b> <span>of the 8 milestones are shipped</span></p>
+    <progress max="8" value="2" aria-label="Shipped milestones"></progress>
+    <ul id="legend">
+      <li class="shipped"><svg class="ic" aria-hidden="true"><use href="#i-shipped"/></svg><span><b>2</b> shipped</span></li>
+      <li class="progress"><svg class="ic" aria-hidden="true"><use href="#i-progress"/></svg><span><b>2</b> in progress</span></li>
+      <li class="planned"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg><span><b>3</b> planned</span></li>
+      <li class="risk"><svg class="ic" aria-hidden="true"><use href="#i-risk"/></svg><span><b>1</b> at risk</span></li>
+    </ul>
+  </div>
 </header>
 
 <main class="board">
-	<section id="q1" class="q now" aria-current="true">
-		<div class="qh"><h2>Q1</h2><p class="months">January to March</p><p class="nowtag">Current quarter</p></div>
-		<article id="m1" class="ms shipped">
-			<p class="top"><span class="id">M1</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-shipped"/></svg>shipped</span></p>
-			<h3>Shared inboxes</h3>
-			<p class="team">Collaboration</p>
-			<p class="note">Released on 2026-02-03.</p>
-		</article>
-		<article id="m2" class="ms shipped">
-			<p class="top"><span class="id">M2</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-shipped"/></svg>shipped</span></p>
-			<h3>Undo send for 60 seconds</h3>
-			<p class="team">Compose</p>
-			<p class="note">Released on 2026-02-24.</p>
-		</article>
-		<article id="m3" class="ms progress">
-			<p class="top"><span class="id">M3</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-progress"/></svg>in progress</span></p>
-			<h3>Offline search</h3>
-			<p class="team">Search</p>
-			<p class="note">Beta for 5% of accounts.</p>
-		</article>
-	</section>
+  <section id="q1" class="q now" aria-current="true">
+    <div class="qh"><h2>Q1</h2><p class="months">January to March</p><p class="nowtag">Current quarter</p></div>
+    <article id="m1" class="ms shipped">
+      <p class="top"><span class="id">M1</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-shipped"/></svg>shipped</span></p>
+      <h3>Shared inboxes</h3>
+      <p class="team">Collaboration</p>
+      <p class="note">Released on 2026-02-03.</p>
+    </article>
+    <article id="m2" class="ms shipped">
+      <p class="top"><span class="id">M2</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-shipped"/></svg>shipped</span></p>
+      <h3>Undo send for 60 seconds</h3>
+      <p class="team">Compose</p>
+      <p class="note">Released on 2026-02-24.</p>
+    </article>
+    <article id="m3" class="ms progress">
+      <p class="top"><span class="id">M3</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-progress"/></svg>in progress</span></p>
+      <h3>Offline search</h3>
+      <p class="team">Search</p>
+      <p class="note">Beta for 5% of accounts.</p>
+    </article>
+  </section>
 
-	<section id="q2" class="q">
-		<div class="qh"><h2>Q2</h2><p class="months">April to June</p></div>
-		<article id="m4" class="ms progress">
-			<p class="top"><span class="id">M4</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-progress"/></svg>in progress</span></p>
-			<h3>Calendar side panel</h3>
-			<p class="team">Calendar</p>
-			<p class="note">The design review is complete.</p>
-		</article>
-		<article id="m5" class="ms planned">
-			<p class="top"><span class="id">M5</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg>planned</span></p>
-			<h3>Rules for incoming mail</h3>
-			<p class="team">Compose</p>
-		</article>
-	</section>
+  <section id="q2" class="q">
+    <div class="qh"><h2>Q2</h2><p class="months">April to June</p></div>
+    <article id="m4" class="ms progress">
+      <p class="top"><span class="id">M4</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-progress"/></svg>in progress</span></p>
+      <h3>Calendar side panel</h3>
+      <p class="team">Calendar</p>
+      <p class="note">The design review is complete.</p>
+    </article>
+    <article id="m5" class="ms planned">
+      <p class="top"><span class="id">M5</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg>planned</span></p>
+      <h3>Rules for incoming mail</h3>
+      <p class="team">Compose</p>
+    </article>
+  </section>
 
-	<section id="q3" class="q">
-		<div class="qh"><h2>Q3</h2><p class="months">July to September</p></div>
-		<article id="m6" class="ms planned">
-			<p class="top"><span class="id">M6</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg>planned</span></p>
-			<h3>Admin audit log</h3>
-			<p class="team">Admin</p>
-			<p class="note">Depends on M4.</p>
-		</article>
-		<article id="m7" class="ms risk">
-			<p class="top"><span class="id">M7</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-risk"/></svg>at risk</span></p>
-			<h3>End-to-end encryption</h3>
-			<p class="team">Security</p>
-			<p class="note">The key service has no owner.</p>
-		</article>
-	</section>
+  <section id="q3" class="q">
+    <div class="qh"><h2>Q3</h2><p class="months">July to September</p></div>
+    <article id="m6" class="ms planned">
+      <p class="top"><span class="id">M6</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg>planned</span></p>
+      <h3>Admin audit log</h3>
+      <p class="team">Admin</p>
+      <p class="note">Depends on M4.</p>
+    </article>
+    <article id="m7" class="ms risk">
+      <p class="top"><span class="id">M7</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-risk"/></svg>at risk</span></p>
+      <h3>End-to-end encryption</h3>
+      <p class="team">Security</p>
+      <p class="note">The key service has no owner.</p>
+    </article>
+  </section>
 
-	<section id="q4" class="q">
-		<div class="qh"><h2>Q4</h2><p class="months">October to December</p></div>
-		<article id="m8" class="ms planned">
-			<p class="top"><span class="id">M8</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg>planned</span></p>
-			<h3>Mobile widgets</h3>
-			<p class="team">Mobile</p>
-		</article>
-	</section>
+  <section id="q4" class="q">
+    <div class="qh"><h2>Q4</h2><p class="months">October to December</p></div>
+    <article id="m8" class="ms planned">
+      <p class="top"><span class="id">M8</span><span class="status"><svg class="ic" aria-hidden="true"><use href="#i-planned"/></svg>planned</span></p>
+      <h3>Mobile widgets</h3>
+      <p class="team">Mobile</p>
+    </article>
+  </section>
 </main>
 </div>
 </body>

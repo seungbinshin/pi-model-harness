@@ -6,10 +6,10 @@
 <title>Tidewater Notes pricing</title>
 <style>
 :root {
-	color-scheme: light;
-	--round: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, "Arial Rounded MT Bold", "Varela Round", Calibri, system-ui, sans-serif;
-	--page: #eff5f6; --ink: #0b2a35; --muted: #45606b; --rule: #c9d8dd;
-	--deep: #0b3a4b; --on-deep: #f1fafb; --muted-on-deep: #b9d5dc; --tide: #17687c; --marker: #ffe15a;
+  color-scheme: light;
+  --round: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, "Arial Rounded MT Bold", "Varela Round", Calibri, system-ui, sans-serif;
+  --page: #eff5f6; --ink: #0b2a35; --muted: #45606b; --rule: #c9d8dd;
+  --deep: #0b3a4b; --on-deep: #f1fafb; --muted-on-deep: #b9d5dc; --tide: #17687c; --marker: #ffe15a;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -66,11 +66,11 @@ summary { padding: 17px 4px; font-weight: 600; font-size: 1.08rem; cursor: point
 details p { margin: 0; padding: 0 4px 20px 22px; max-width: 60ch; color: var(--muted); }
 
 @media (max-width: 860px) {
-	.wrap { padding: 0 18px 48px; }
-	.hero { padding: 40px 0 44px; }
-	.plans { grid-template-columns: 1fr; gap: 36px; }
-	.rec { margin-top: 0; padding: 26px 22px; }
-	#faq { margin-top: 56px; }
+  .wrap { padding: 0 18px 48px; }
+  .hero { padding: 40px 0 44px; }
+  .plans { grid-template-columns: 1fr; gap: 36px; }
+  .rec { margin-top: 0; padding: 26px 22px; }
+  #faq { margin-top: 56px; }
 }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 </style>
@@ -78,92 +78,92 @@ details p { margin: 0; padding: 0 4px 20px 22px; max-width: 60ch; color: var(--m
 <body>
 <div class="wrap">
 <header class="hero">
-	<div>
-		<h1>Tidewater Notes</h1>
-		<p class="tagline">Meeting notes that write themselves.</p>
-		<svg class="squiggle" viewBox="0 0 336 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8c28-8 50 6 82-1s52-5 84 0 56 5 84-1 50-3 80 1"/></svg>
-	</div>
-	<div class="billing">
-		<span class="m" aria-hidden="true">Monthly</span>
-		<input type="checkbox" id="billing" class="switch" role="switch">
-		<label for="billing">Yearly</label>
-		<span class="save">2 months free</span>
-	</div>
+  <div>
+    <h1>Tidewater Notes</h1>
+    <p class="tagline">Meeting notes that write themselves.</p>
+    <svg class="squiggle" viewBox="0 0 336 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8c28-8 50 6 82-1s52-5 84 0 56 5 84-1 50-3 80 1"/></svg>
+  </div>
+  <div class="billing">
+    <span class="m" aria-hidden="true">Monthly</span>
+    <input type="checkbox" id="billing" class="switch" role="switch">
+    <label for="billing">Yearly</label>
+    <span class="save">2 months free</span>
+  </div>
 </header>
 
 <main>
 <div class="plans">
-	<article id="plan-starter" class="plan">
-		<h2>Starter</h2>
-		<p class="sum">For one person who starts.</p>
-		<p class="price">Free</p>
-		<p class="terms">1 user, with no time limit</p>
-		<button type="button" class="cta">Start for free</button>
-		<ul>
-			<li>3 notebooks</li>
-			<li>7-day history</li>
-			<li>Community support</li>
-		</ul>
-	</article>
+  <article id="plan-starter" class="plan">
+    <h2>Starter</h2>
+    <p class="sum">For one person who starts.</p>
+    <p class="price">Free</p>
+    <p class="terms">1 user, with no time limit</p>
+    <button type="button" class="cta">Start for free</button>
+    <ul>
+      <li>3 notebooks</li>
+      <li>7-day history</li>
+      <li>Community support</li>
+    </ul>
+  </article>
 
-	<article id="plan-team" class="plan rec">
-		<p class="mark">Most popular</p>
-		<h2>Team</h2>
-		<p class="sum">For teams that write together.</p>
-		<p class="price"><span class="monthly-only">$12 <small>/ month</small></span><span class="yearly-only">$120 <small>/ year</small></span></p>
-		<p class="terms"><span class="monthly-only">for each user, billed monthly</span><span class="yearly-only">for each user, billed one time a year</span></p>
-		<button type="button" class="cta">Try Team</button>
-		<ul>
-			<li>Unlimited notebooks</li>
-			<li>90-day history</li>
-			<li>Shared workspaces</li>
-			<li>Email support</li>
-		</ul>
-	</article>
+  <article id="plan-team" class="plan rec">
+    <p class="mark">Most popular</p>
+    <h2>Team</h2>
+    <p class="sum">For teams that write together.</p>
+    <p class="price"><span class="monthly-only">$12 <small>/ month</small></span><span class="yearly-only">$120 <small>/ year</small></span></p>
+    <p class="terms"><span class="monthly-only">for each user, billed monthly</span><span class="yearly-only">for each user, billed one time a year</span></p>
+    <button type="button" class="cta">Try Team</button>
+    <ul>
+      <li>Unlimited notebooks</li>
+      <li>90-day history</li>
+      <li>Shared workspaces</li>
+      <li>Email support</li>
+    </ul>
+  </article>
 
-	<article id="plan-business" class="plan">
-		<h2>Business</h2>
-		<p class="sum">For companies that need control.</p>
-		<p class="price"><span class="monthly-only">$29 <small>/ month</small></span><span class="yearly-only">$290 <small>/ year</small></span></p>
-		<p class="terms"><span class="monthly-only">for each user, billed monthly</span><span class="yearly-only">for each user, billed one time a year</span></p>
-		<button type="button" class="cta">Contact sales</button>
-		<ul>
-			<li>Unlimited notebooks</li>
-			<li>Unlimited history</li>
-			<li>Single sign-on</li>
-			<li>Audit log</li>
-			<li>Priority support</li>
-		</ul>
-	</article>
+  <article id="plan-business" class="plan">
+    <h2>Business</h2>
+    <p class="sum">For companies that need control.</p>
+    <p class="price"><span class="monthly-only">$29 <small>/ month</small></span><span class="yearly-only">$290 <small>/ year</small></span></p>
+    <p class="terms"><span class="monthly-only">for each user, billed monthly</span><span class="yearly-only">for each user, billed one time a year</span></p>
+    <button type="button" class="cta">Contact sales</button>
+    <ul>
+      <li>Unlimited notebooks</li>
+      <li>Unlimited history</li>
+      <li>Single sign-on</li>
+      <li>Audit log</li>
+      <li>Priority support</li>
+    </ul>
+  </article>
 </div>
 
 <section id="faq">
-	<h2>Questions</h2>
-	<details>
-		<summary>Can I change my plan later?</summary>
-		<p>Yes. A change starts on the next billing day.</p>
-	</details>
-	<details>
-		<summary>Is there a discount for a year?</summary>
-		<p>Yes. A year costs the same as 10 months.</p>
-	</details>
-	<details>
-		<summary>How do I cancel?</summary>
-		<p>Cancel in the settings. You keep the plan to the end of the paid time.</p>
-	</details>
+  <h2>Questions</h2>
+  <details>
+    <summary>Can I change my plan later?</summary>
+    <p>Yes. A change starts on the next billing day.</p>
+  </details>
+  <details>
+    <summary>Is there a discount for a year?</summary>
+    <p>Yes. A year costs the same as 10 months.</p>
+  </details>
+  <details>
+    <summary>How do I cancel?</summary>
+    <p>Cancel in the settings. You keep the plan to the end of the paid time.</p>
+  </details>
 </section>
 </main>
 </div>
 <script>
 (() => {
-	const billing = document.getElementById("billing");
-	const show = () => document.body.classList.toggle("yearly", billing.checked);
-	billing.addEventListener("change", show);
-	document.querySelector(".billing .m").addEventListener("click", () => {
-		billing.checked = false;
-		show();
-	});
-	show();
+  const billing = document.getElementById("billing");
+  const show = () => document.body.classList.toggle("yearly", billing.checked);
+  billing.addEventListener("change", show);
+  document.querySelector(".billing .m").addEventListener("click", () => {
+    billing.checked = false;
+    show();
+  });
+  show();
 })();
 </script>
 </body>

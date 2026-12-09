@@ -159,7 +159,7 @@ for (const file of files) {
 	} catch {
 		continue;
 	}
-	if (record?.schema !== 1 || record.model !== model || typeof record.task !== "string" || !Number.isInteger(record.n) || !(record.variant in runs)) continue;
+	if (record?.schema !== 1 || record.model !== model || typeof record.task !== "string" || !Number.isInteger(record.n) || !Object.hasOwn(runs, record.variant)) continue;
 	// "artifacts" is a number when the run was made with --keep-artifacts on a task with artifacts.txt. It is 0 when the model
 	// wrote none of the listed files: then there is no directory, and the pair shows "No file." for this side.
 	if (!Number.isInteger(record.artifacts)) continue;

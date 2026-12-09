@@ -7,18 +7,18 @@
 <title>Harborline Cloud status</title>
 <style>
 :root {
-	color-scheme: light dark;
-	--sign: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Nimbus Sans Narrow", "Arial Narrow", sans-serif-condensed, sans-serif;
-	--page: #e9eef0; --panel: #ffffff; --ink: #0c2533; --muted: #4b6170; --rule: #d3dce1;
-	--ok: #1a7a48; --warn: #9a5700; --down: #bd242b; --maint: #2a5cae;
-	--warn-bg: #fbf3e2; --down-bg: #fcebea; --maint-bg: #ebf1fa;
+  color-scheme: light dark;
+  --sign: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Nimbus Sans Narrow", "Arial Narrow", sans-serif-condensed, sans-serif;
+  --page: #e9eef0; --panel: #ffffff; --ink: #0c2533; --muted: #4b6170; --rule: #d3dce1;
+  --ok: #1a7a48; --warn: #9a5700; --down: #bd242b; --maint: #2a5cae;
+  --warn-bg: #fbf3e2; --down-bg: #fcebea; --maint-bg: #ebf1fa;
 }
 @media (prefers-color-scheme: dark) {
-	:root {
-		--page: #06151c; --panel: #0d222d; --ink: #e9f1f4; --muted: #a0b6c2; --rule: #223c49;
-		--ok: #52c88f; --warn: #f3b63d; --down: #ff7d75; --maint: #82b7f7;
-		--warn-bg: #2a2413; --down-bg: #321a1c; --maint-bg: #142a41;
-	}
+  :root {
+    --page: #06151c; --panel: #0d222d; --ink: #e9f1f4; --muted: #a0b6c2; --rule: #223c49;
+    --ok: #52c88f; --warn: #f3b63d; --down: #ff7d75; --maint: #82b7f7;
+    --warn-bg: #2a2413; --down-bg: #321a1c; --maint-bg: #142a41;
+  }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -67,74 +67,74 @@ h3 { margin: 0; padding: 16px 22px 9px; border-top: 3px solid var(--ink); font: 
 .foot { margin: 28px 0 0; color: var(--muted); font-size: .9rem; }
 
 @media (max-width: 640px) {
-	.wrap { padding: 0 14px 40px; }
-	.summary { padding: 22px 18px 20px; border-left-width: 10px; }
-	.cols { display: none; }
-	.svc { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; padding: 12px 16px; }
-	h3 { padding: 14px 16px 8px; }
-	.state, .num:last-child { text-align: right; }
-	.num { color: var(--muted); font-size: .92rem; text-align: left; }
-	.k { position: static; width: auto; height: auto; clip-path: none; }
-	.log li { grid-template-columns: 1fr; padding: 14px 16px; }
+  .wrap { padding: 0 14px 40px; }
+  .summary { padding: 22px 18px 20px; border-left-width: 10px; }
+  .cols { display: none; }
+  .svc { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; padding: 12px 16px; }
+  h3 { padding: 14px 16px 8px; }
+  .state, .num:last-child { text-align: right; }
+  .num { color: var(--muted); font-size: .92rem; text-align: left; }
+  .k { position: static; width: auto; height: auto; clip-path: none; }
+  .log li { grid-template-columns: 1fr; padding: 14px 16px; }
 }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-	<symbol id="s-operational" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/></symbol>
-	<symbol id="s-degraded" viewBox="0 0 16 16"><path d="M8 1.5 15.5 14.5H.5z"/></symbol>
-	<symbol id="s-outage" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12"/></symbol>
-	<symbol id="s-maintenance" viewBox="0 0 16 16"><path d="M8 .5 15.5 8 8 15.5.5 8z"/></symbol>
+  <symbol id="s-operational" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/></symbol>
+  <symbol id="s-degraded" viewBox="0 0 16 16"><path d="M8 1.5 15.5 14.5H.5z"/></symbol>
+  <symbol id="s-outage" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12"/></symbol>
+  <symbol id="s-maintenance" viewBox="0 0 16 16"><path d="M8 .5 15.5 8 8 15.5.5 8z"/></symbol>
 </svg>
 <div class="wrap">
 <header class="top">
-	<h1>Harborline Cloud status</h1>
-	<p class="updated">Updated <time datetime="2026-03-14T09:30Z">2026-03-14 09:30 UTC</time></p>
+  <h1>Harborline Cloud status</h1>
+  <p class="updated">Updated <time datetime="2026-03-14T09:30Z">2026-03-14 09:30 UTC</time></p>
 </header>
 <main>
 <section id="summary" class="summary outage">
-	<p class="headline">Service disruption</p>
-	<p class="lede">Message Queue is down and Object Storage is slow. Build Runners are in planned maintenance.</p>
-	<ul class="counts">
-		<li class="outage"><svg class="sig" aria-hidden="true"><use href="#s-outage"/></svg><span><b>1</b> outage</span></li>
-		<li class="degraded"><svg class="sig" aria-hidden="true"><use href="#s-degraded"/></svg><span><b>1</b> degraded</span></li>
-		<li class="maintenance"><svg class="sig" aria-hidden="true"><use href="#s-maintenance"/></svg><span><b>1</b> maintenance</span></li>
-		<li class="operational"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg><span><b>5</b> operational</span></li>
-	</ul>
+  <p class="headline">Service disruption</p>
+  <p class="lede">Message Queue is down and Object Storage is slow. Build Runners are in planned maintenance.</p>
+  <ul class="counts">
+    <li class="outage"><svg class="sig" aria-hidden="true"><use href="#s-outage"/></svg><span><b>1</b> outage</span></li>
+    <li class="degraded"><svg class="sig" aria-hidden="true"><use href="#s-degraded"/></svg><span><b>1</b> degraded</span></li>
+    <li class="maintenance"><svg class="sig" aria-hidden="true"><use href="#s-maintenance"/></svg><span><b>1</b> maintenance</span></li>
+    <li class="operational"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg><span><b>5</b> operational</span></li>
+  </ul>
 </section>
 
 <section id="services">
-	<h2>Services</h2>
-	<div class="board">
-		<div class="cols" aria-hidden="true"><span>Service</span><span>Status</span><span>Uptime, 90 days</span><span>Response time</span></div>
-		<h3>Core</h3>
-		<ul>
-			<li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>API Gateway</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.98%</span><span class="num"><span class="k">Response </span>42 ms</span></li>
-			<li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>Sign-in</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.99%</span><span class="num"><span class="k">Response </span>31 ms</span></li>
-		</ul>
-		<h3>Data</h3>
-		<ul>
-			<li class="svc degraded"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-degraded"/></svg>Object Storage</span><span class="state">degraded</span><span class="num"><span class="k">Uptime </span>99.71%</span><span class="num"><span class="k">Response </span>380 ms</span></li>
-			<li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>SQL Database</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.95%</span><span class="num"><span class="k">Response </span>12 ms</span></li>
-			<li class="svc outage"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-outage"/></svg>Message Queue</span><span class="state">outage</span><span class="num"><span class="k">Uptime </span>98.40%</span><span class="num none"><span class="k">Response </span>no data</span></li>
-		</ul>
-		<h3>Developer tools</h3>
-		<ul>
-			<li class="svc maintenance"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-maintenance"/></svg>Build Runners</span><span class="state">maintenance</span><span class="num"><span class="k">Uptime </span>99.50%</span><span class="num none"><span class="k">Response </span>no data</span></li>
-			<li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>Container Registry</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.97%</span><span class="num"><span class="k">Response </span>58 ms</span></li>
-			<li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>Web Console</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.93%</span><span class="num"><span class="k">Response </span>120 ms</span></li>
-		</ul>
-	</div>
+  <h2>Services</h2>
+  <div class="board">
+    <div class="cols" aria-hidden="true"><span>Service</span><span>Status</span><span>Uptime, 90 days</span><span>Response time</span></div>
+    <h3>Core</h3>
+    <ul>
+      <li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>API Gateway</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.98%</span><span class="num"><span class="k">Response </span>42 ms</span></li>
+      <li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>Sign-in</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.99%</span><span class="num"><span class="k">Response </span>31 ms</span></li>
+    </ul>
+    <h3>Data</h3>
+    <ul>
+      <li class="svc degraded"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-degraded"/></svg>Object Storage</span><span class="state">degraded</span><span class="num"><span class="k">Uptime </span>99.71%</span><span class="num"><span class="k">Response </span>380 ms</span></li>
+      <li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>SQL Database</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.95%</span><span class="num"><span class="k">Response </span>12 ms</span></li>
+      <li class="svc outage"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-outage"/></svg>Message Queue</span><span class="state">outage</span><span class="num"><span class="k">Uptime </span>98.40%</span><span class="num none"><span class="k">Response </span>no data</span></li>
+    </ul>
+    <h3>Developer tools</h3>
+    <ul>
+      <li class="svc maintenance"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-maintenance"/></svg>Build Runners</span><span class="state">maintenance</span><span class="num"><span class="k">Uptime </span>99.50%</span><span class="num none"><span class="k">Response </span>no data</span></li>
+      <li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>Container Registry</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.97%</span><span class="num"><span class="k">Response </span>58 ms</span></li>
+      <li class="svc operational"><span class="name"><svg class="sig" aria-hidden="true"><use href="#s-operational"/></svg>Web Console</span><span class="state">operational</span><span class="num"><span class="k">Uptime </span>99.93%</span><span class="num"><span class="k">Response </span>120 ms</span></li>
+    </ul>
+  </div>
 </section>
 
 <section id="incidents">
-	<h2>Incidents</h2>
-	<ol class="log">
-		<li><time datetime="2026-03-14">2026-03-14</time><div><p class="title">Messages are not delivered in region eu-west</p><p class="meta">Message Queue <span class="st open">investigating</span></p></div></li>
-		<li><time datetime="2026-03-13">2026-03-13</time><div><p class="title">Slow uploads of large objects</p><p class="meta">Object Storage <span class="st open">monitoring</span></p></div></li>
-		<li><time datetime="2026-03-09">2026-03-09</time><div><p class="title">Sign-in errors for 12 minutes</p><p class="meta">Sign-in <span class="st">resolved</span></p></div></li>
-	</ol>
-	<p class="foot">Uptime is for the last 90 days. All times are UTC.</p>
+  <h2>Incidents</h2>
+  <ol class="log">
+    <li><time datetime="2026-03-14">2026-03-14</time><div><p class="title">Messages are not delivered in region eu-west</p><p class="meta">Message Queue <span class="st open">investigating</span></p></div></li>
+    <li><time datetime="2026-03-13">2026-03-13</time><div><p class="title">Slow uploads of large objects</p><p class="meta">Object Storage <span class="st open">monitoring</span></p></div></li>
+    <li><time datetime="2026-03-09">2026-03-09</time><div><p class="title">Sign-in errors for 12 minutes</p><p class="meta">Sign-in <span class="st">resolved</span></p></div></li>
+  </ol>
+  <p class="foot">Uptime is for the last 90 days. All times are UTC.</p>
 </section>
 </main>
 </div>

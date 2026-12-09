@@ -11,6 +11,15 @@ node eval/report.mjs eval/results                             # 표와 판정
 
 `npm run eval -- <옵션>`과 `npm run eval:report -- <결과 폴더>`도 같다.
 
+| 도구 | 하는 일 |
+|---|---|
+| `eval/run.mjs` | 과제 묶음을 실행하고 기록을 쓴다 |
+| `eval/report.mjs` | 기록으로 표와 판정을 만든다 |
+| `eval/validate.mjs` | 모델 없이 과제 묶음을 검증한다: [과제 묶음 검증](#과제-묶음-검증) |
+| `eval/compare.mjs` | 사람이 두 변형의 결과 파일을 블라인드로 비교한다: [블라인드 비교](#블라인드-비교) |
+
+하네스의 효과를 재는 과제 묶음은 `eval/bench/`에 있다([설명](../eval/bench/README.md)). 사내에서 재는 절차는 [benchmark.md](benchmark.md)에 있다.
+
 ## 과제
 
 과제는 폴더 1개다. 폴더 이름이 과제 id다. 파일 3개가 있어야 한다.
@@ -22,10 +31,40 @@ node eval/report.mjs eval/results                             # 표와 판정
 | `check.sh` | 결과를 판정한다. 작업 폴더에서 실행한다. 종료 코드 0이 성공이다 |
 
 - 두 스크립트는 bash로 실행한다. 환경 변수 `TASK_DIR`가 과제 폴더를 가리킨다. 과제 폴더의 파일은 `"$TASK_DIR/파일"`로 쓴다.
+- pi는 `TASK_DIR`를 받지 않는다. pi가 받는 것은 `setup.sh`가 준비한 작업 폴더와 요청뿐이다. 숨기는 테스트는 과제 폴더에 두고 `check.sh`가 거기에서 실행한다.
 - 두 스크립트의 제한 시간은 각각 120초다.
-- 판정은 종료 코드다. 사람이 읽고 판단해야 하는 과제는 넣지 않는다.
+- 성공은 `check.sh`의 종료 코드다. 사람이 채점하는 과제는 넣지 않는다. 사람이 봐야 하는 결과는 [보관](#결과-파일-보관)하고 [블라인드로 비교](#블라인드-비교)한다.
 - 프롬프트는 `/`로 시작하면 안 된다. pi가 명령으로 실행하기 때문이다. 실행기가 이런 과제를 거부한다.
-- 스크립트는 bash와 Node.js만 쓴다. Git Bash에도 있는 도구(`cat`, `cp`, `test`, `tr`, `wc`, `diff`, `printf`)를 쓴다. 네트워크를 쓰지 않는다.
+- 스크립트는 Git Bash에도 있는 도구(`cat`, `cp`, `test`, `tr`, `wc`, `diff`, `printf`)를 쓴다. 네트워크를 쓰지 않는다.
+- bash와 Node.js가 아닌 프로그램이 필요한 스크립트는 그 프로그램이 없을 때 stderr에 `MISSING: <프로그램>`을 쓰고 종료 코드 97로 끝난다. `eval/validate.mjs`가 이 과제를 `no tool`로 알려준다.
+
+과제 폴더에 더 둘 수 있는 것:
+
+| 파일 | 내용 |
+|---|---|
+| `artifacts.txt` | 사람이 볼 결과 파일의 목록: [결과 파일 보관](#결과-파일-보관) |
+| 그 밖의 파일과 폴더 | 스크립트가 `"$TASK_DIR/..."`로 쓴다. 예: 시작 파일, 숨은 테스트 |
+
+### 점수
+
+`check.sh`는 부분 점수를 남길 수 있다. 환경 변수 `SCORE_FILE`이 가리키는 파일의 첫 줄에 `통과/전체`를 쓴다. 예: `7/12`.
+
+- 전체는 1 이상이고 통과는 전체보다 클 수 없다. 형식이 다르면 점수가 없는 실행이다.
+- 성공은 여전히 종료 코드다. 점수는 실패한 실행이 얼마나 가까웠는지를 보여준다.
+- 기록의 `checkPassed`, `checkTotal`이 이 값이다. 보고서의 `Score` 열은 실행별 `통과/전체`의 평균이다.
+- 한 모델에서 어느 실행이든 점수를 쓴 과제는 "점수가 있는 과제"다. 이 과제의 실행 중 점수를 쓰지 못한 실행(제한 시간 초과, `setup.sh` 실패)은 0으로 센다.
+
+케이스 하나를 끝낼 때마다 파일을 다시 쓰면, 스크립트가 제한 시간에 걸려도 그때까지의 점수가 남는다.
+
+### 결과 파일 보관
+
+`artifacts.txt`는 작업 폴더의 파일 경로를 한 줄에 1개씩 적는다. 빈 줄과 `#`로 시작하는 줄은 무시한다.
+
+- 경로는 작업 폴더 기준이고 `/`로 나눈다. 절대 경로, `..`, `\`는 쓸 수 없다. 실행기가 이런 목록을 거부한다(종료 코드 2). 20개까지 쓴다.
+- `--keep-artifacts`를 주면 실행기가 pi와 `check.sh`가 끝난 뒤에 이 파일들을 `<과제>-<번호>.artifacts/`에 복사한다. 주지 않으면 복사하지 않는다.
+- 일반 파일만 복사한다. 링크, 폴더, 5 MiB보다 큰 파일은 복사하지 않는다. 모델이 쓰지 않은 파일은 건너뛴다.
+- 기록의 `artifacts`는 복사한 파일 수다. `--keep-artifacts`를 주지 않았거나 과제에 `artifacts.txt`가 없으면 `null`이다.
+- 이 파일들은 모델의 출력이다. 사내 과제에서는 보관 위치에 주의한다.
 
 예제 과제 2개가 `eval/tasks/`에 있다.
 
@@ -43,6 +82,40 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 ```
 
 `--tasks`는 과제 id 목록이다. 적은 순서로 실행한다. 주지 않으면 과제 폴더의 모든 과제를 이름 순서로 실행한다.
+`*`로 끝나는 이름은 그 글로 시작하는 모든 과제다(이름 순서). 예: `--tasks "t1-*,t2-*"`. 셸이 `*`를 바꾸지 않게 따옴표를 쓴다. 맞는 과제가 없으면 실행기가 멈춘다.
+
+### 과제 묶음 검증
+
+```bash
+node eval/validate.mjs                                 # eval/bench/tasks
+node eval/validate.mjs --tasks-dir ~/eval-tasks --solutions-dir ~/eval-solutions
+```
+
+모델을 호출하지 않는다. 과제마다 새 임시 폴더에서 2번 실행한다.
+
+| 실행 | 순서 | 기대 |
+|---|---|---|
+| 1 | `setup.sh`, `check.sh` | 실패한다. 아직 풀지 않았기 때문이다 |
+| 2 | `setup.sh`, 풀이 적용, `check.sh` | 성공한다. 점수를 쓰는 과제는 만점이다 |
+
+풀이는 `<풀이 폴더>/<과제 id>/`에 둔다. 풀이 폴더의 기본값은 과제 묶음 옆의 `solutions`다. 형식은 3가지다.
+
+| 풀이 폴더의 내용 | 적용 방법 |
+|---|---|
+| `solve.sh` | 작업 폴더에서 bash로 실행한다. `TASK_DIR`와 `SOLUTION_DIR`가 있다 |
+| `fix.patch` | 작업 폴더에서 `git apply`로 적용한다 |
+| 그 밖의 파일 | 작업 폴더에 덮어쓴다 |
+
+출력은 과제마다 한 줄이다.
+
+| 줄 | 뜻 |
+|---|---|
+| `ok  <과제>  0/12 -> 12/12  0.4 s` | 실행 1과 실행 2의 점수, 걸린 시간. 점수를 쓰지 않는 과제는 `-`다 |
+| `no tool  <과제>  MISSING: iverilog` | 이 컴퓨터에 필요한 프로그램이 없다. 실패가 아니다 |
+| `FAIL  <과제>  <이유>` | 과제나 풀이에 결함이 있다. 예: `the check passes before the solution` |
+
+마지막 줄 `Runnable tasks (for --tasks): ...`는 `ok`인 과제의 목록이다. 실행기의 `--tasks`에 그대로 쓴다.
+종료 코드: `FAIL`이 없으면 0, 있으면 1, 사용법 문제는 2.
 
 ## 변형
 
@@ -117,7 +190,7 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 ## 기록
 
 기록은 `<결과 폴더>/<날짜>/<모델>/<변형>/<과제>-<번호>.jsonl`에 JSON 1줄로 쓴다. 날짜는 실행기를 시작한 날의 현지 날짜다. 이름의 `/`, `\`, `:`는 `_`로 바꾼다.
-같은 날 같은 모델과 변형으로 다시 실행하면, 실행기는 과제의 첫 실행 전에 그 과제의 이전 기록 파일(`<과제>-<번호>.jsonl`, `<과제>-<번호>.events.jsonl`)을 지우고 `replaced <k> earlier record file(s) of <과제>`를 출력한다. 그래서 한 과제의 기록은 언제나 실행기 호출 1번의 기록이다. 이전 기록을 남기려면 `--out`이나 `--label`을 다르게 준다.
+같은 날 같은 모델과 변형으로 다시 실행하면, 실행기는 과제의 첫 실행 전에 그 과제의 이전 기록 파일(`<과제>-<번호>.jsonl`, `<과제>-<번호>.events.jsonl`)과 보관한 결과 파일(`<과제>-<번호>.artifacts/`)을 지우고 `replaced <k> earlier record file(s) of <과제>`를 출력한다. 그래서 한 과제의 기록은 언제나 실행기 호출 1번의 기록이다. 이전 기록을 남기려면 `--out`이나 `--label`을 다르게 준다.
 
 | 필드 | 내용 |
 |---|---|
@@ -131,6 +204,8 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 | `hexaharness` | 작업 폴더의 HexaHarness trip wire 수(`sensor-regression`, `repeated-error`). HexaHarness 이벤트가 없으면 `null` |
 | `extensionErrors` | 확장 오류 수. pi 1.8.0의 JSON 모드는 stderr에 `Extension error (...)`를 쓴다. 이 줄도 센다 |
 | `piExit`, `checkExit`, `timedOut` | 종료 코드와 제한 시간 초과 여부 |
+| `checkPassed`, `checkTotal` | `check.sh`가 `$SCORE_FILE`에 쓴 [점수](#점수). 쓰지 않았으면 `null` |
+| `artifacts` | [보관한 결과 파일](#결과-파일-보관)의 수. 보관하지 않는 실행은 `null` |
 
 실행하지 않은 단계의 필드는 `null`이다. 기록에는 프롬프트와 도구 출력이 없다.
 `--keep-events`를 주면 pi의 JSON 출력 전체를 `<과제>-<번호>.events.jsonl`에 같이 저장한다. 이 파일에는 프롬프트와 도구 출력이 있다. 사내 과제에서는 보관 위치에 주의한다.
@@ -140,6 +215,7 @@ node eval/run.mjs --model big-latest --tasks-dir ~/eval-tasks --tasks review-dif
 | 열 | 내용 |
 |---|---|
 | Runs, Success | 실행 수, 성공률 |
+| Score | [점수](#점수)의 평균. 점수가 있는 과제의 실행만 쓴다. 그런 과제가 없으면 `-` |
 | Turns, Tool calls, Tokens, Wall s | 중앙값. 그 수치가 있는 실행만 쓴다. 수치가 없으면 `-` |
 | Repairs | 복구 요청 수의 합 |
 | Budget stops | 소프트 또는 하드 턴 한도가 작동한 실행의 수 |
@@ -151,6 +227,37 @@ node eval/report.mjs eval/results --baseline default --format md --out report.md
 node eval/report.mjs eval/results --format json
 ```
 
+## 블라인드 비교
+
+디자인처럼 테스트로 판정할 수 없는 결과는 사람이 본다. `eval/compare.mjs`는 두 변형의 보관한 결과 파일을 좌우에 보여준다.
+어느 쪽이 어느 변형인지는 쌍마다 무작위로 정하고 페이지에 쓰지 않는다.
+
+```bash
+node eval/run.mjs --model big-latest --variant default --tasks "d-*" --tasks-dir eval/bench/tasks --keep-artifacts
+node eval/run.mjs --model big-latest --variant current --tasks "d-*" --tasks-dir eval/bench/tasks --keep-artifacts
+node eval/compare.mjs eval/results --model big-latest --a default --b current
+# compare.html을 브라우저에서 열고, 쌍마다 고르고, "Save the choices"로 compare-choices.json을 저장한다
+node eval/compare.mjs --score compare-choices.json --key <출력 폴더>/compare-key.json
+```
+
+| 옵션 | 내용 |
+|---|---|
+| `--model`, `--a`, `--b` | 모델과 두 변형. 기록에 있는 이름 그대로 쓴다 |
+| `--tasks <a,b*>` | 보여줄 과제. 기본값은 두 변형에 다 있는 모든 과제 |
+| `--seed <n>` | 순서와 좌우를 정하는 난수의 시작값. 기본값은 무작위다. 키 파일에 남는다 |
+| `--out <폴더>` | 기본값은 `<결과 폴더>/compare-<모델>-<a>-vs-<b>` |
+| `--tasks-dir <폴더>` | 과제 묶음. 페이지가 과제의 `prompt.md`를 같이 보여준다. 기본값은 `eval/bench/tasks` |
+| `--format md\|json` | `--score`의 출력 형식 |
+
+- 쌍은 두 변형에 다 있는 과제와 실행 번호다. `--keep-artifacts`로 실행한 기록만 쓴다. 모델이 파일을 쓰지 않은 실행은 `No file.`로 나온다.
+- 같은 과제와 번호가 여러 날에 있으면 가장 늦은 실행을 쓴다.
+- `.html` 파일은 프레임 안에서 보여준다. 스크립트는 실행되지만 네트워크 주소와 다른 파일은 읽지 못한다. 그림 파일은 그림으로, 그 밖의 파일은 글(앞의 20,000자)로 보여준다.
+- 페이지는 변형의 이름과 경로를 담지 않는다. `compare-key.json`에 쌍마다 왼쪽이 어느 변형인지 있다. **선택을 저장하기 전에 열지 않는다.**
+- 선택은 브라우저의 저장 공간에도 남는다. 페이지를 다시 열어도 이어서 고를 수 있다.
+- `--score`는 과제별로 각 변형이 더 낫다고 고른 쌍의 수, `Same`의 수, 고르지 않은 쌍의 수를 출력한다. 그리고 한쪽을 고른 쌍으로 부호 검정(양쪽)의 p 값을 계산한다.
+- p 값은 "두 변형이 같을 때 이만큼 치우친 결과가 나올 확률"이다. 0.05보다 작으면 차이가 있다고 본다. 한쪽을 고른 쌍이 5개 이하면 0.05보다 작아질 수 없다.
+- 종료 코드: 0, 또는 사용법 문제, 쌍이 없는 경우, 키와 맞지 않는 선택 파일은 2.
+
 ## 실행 방식
 
 실행 1회의 순서는 다음과 같다.
@@ -158,8 +265,9 @@ node eval/report.mjs eval/results --format json
 1. 빈 임시 작업 폴더를 만든다.
 2. `setup.sh`를 실행한다.
 3. pi를 실행한다: `pi -p --mode json --no-session --model <provider>/<id>`. 프롬프트는 표준 입력으로 보낸다. `-`로 시작하는 프롬프트를 옵션으로 읽지 않고, 명령줄 길이 제한도 없다.
-4. `check.sh`를 실행한다.
-5. 기록을 쓰고 임시 폴더를 지운다.
+4. `check.sh`를 실행한다. pi가 제한 시간을 넘었으면 실행하지 않는다.
+5. `--keep-artifacts`가 있으면 `artifacts.txt`의 파일을 복사한다. pi가 제한 시간을 넘은 실행에서도 복사한다.
+6. 기록을 쓰고 임시 폴더를 지운다.
 
 - `<provider>`는 `config.json`의 `provider`다. `--model`에 `/`가 있으면 그대로 쓴다.
 - pi에는 `PI_OFFLINE=1`을 준다.

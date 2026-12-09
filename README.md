@@ -322,6 +322,16 @@ HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaha
 - `/harness` 출력: 해석 결과와 설정 문제.
 - `harness.log`: 모델 id, 프로필 id, 횟수만 있다. 프롬프트, 코드, 도구 출력은 없다.
 
+### 10단계. 하네스의 효과 측정 (선택)
+
+같은 모델로 하네스가 없을 때(`default`)와 있을 때(`current`)를 비교한다. 과제 묶음은 [벤치 팩](#벤치-팩)이고, 절차는 [docs/benchmark.md](docs/benchmark.md)에 있다.
+
+```bash
+node eval/validate.mjs    # 먼저 이 컴퓨터에서 실행할 수 있는 과제를 확인한다. 모델을 호출하지 않는다
+```
+
+**기대 결과:** 마지막 두 줄이 `<N> ok, <M> no tool, 0 failed`와 `Runnable tasks (for --tasks): ...`다. `no tool`은 Python이나 Icarus Verilog가 없는 과제다.
+
 ## Windows에서
 
 확장은 플랫폼에 따른 코드가 없다. 검사 실행기는 Windows에서도 같은 방식으로 동작하도록 만들었다. pi를 `node`와 pi 스크립트로 시작하고, 모의 엔드포인트는 빈 포트를 쓴다.
@@ -700,11 +710,30 @@ node eval/report.mjs eval/results                                # 표와 채택
 - 같은 날 같은 모델과 변형으로 다시 실행하면 과제마다 이전 기록을 바꾼다.
 - 채택한 값은 [docs/profile-decisions.md](docs/profile-decisions.md)에 쓴다.
 - `setup.sh`와 `check.sh`는 bash로 실행한다. Windows에서는 Git Bash를 쓴다. 찾지 못하면 `--shell`로 경로를 준다.
+- `check.sh`는 부분 점수(`통과/전체`)를 남길 수 있다. 보고서의 `Score` 열에 나온다.
+
+### 벤치 팩
+
+"하네스를 쓰면 같은 모델의 결과가 좋아지는가"를 재는 과제 묶음이 `eval/bench/`에 있다. 사내에서 재는 절차는 [docs/benchmark.md](docs/benchmark.md)에 있다.
+
+```bash
+node eval/validate.mjs                                                                       # 모델 없이: 이 컴퓨터에서 실행할 수 있는 과제
+node eval/run.mjs --model <서빙 id> --variant default --tasks-dir eval/bench/tasks --tasks "t*"   # 하네스 없음
+node eval/run.mjs --model <서빙 id> --variant current --tasks-dir eval/bench/tasks --tasks "t*"   # 하네스 있음
+node eval/report.mjs eval/results --baseline default
+```
+
+- 과제 29개: 난이도 3단계 × 8개(JavaScript, Python, bash, Verilog)와 디자인 5개. 목록은 [eval/bench/README.md](eval/bench/README.md)에 있다.
+- 채점은 숨은 테스트가 한다. 과제마다 기준 풀이가 있고, `eval/validate.mjs`가 풀이 없이는 실패하고 기준 풀이로는 만점인지 확인한다.
+- Python이나 Icarus Verilog가 없으면 그 과제는 `no tool`로 나온다. 빼고 실행한다.
+- 디자인 과제의 결과는 `--keep-artifacts`로 보관하고 `eval/compare.mjs`로 본다. 두 변형의 페이지가 좌우에 나오고, 어느 쪽이 어느 변형인지는 숨긴다. 고른 결과를 키 파일과 맞춰서 센다.
+- 숨은 테스트를 모르는 Claude Haiku 5.5가 요청만 읽고 29개를 모두 1회에 통과했다([eval/bench/REFERENCE.md](eval/bench/REFERENCE.md)). 과제가 공정하다는 뜻이고, 강한 모델에게는 쉽다는 뜻이다.
+- 사내 저장소의 커밋으로 과제를 만드는 방법도 [docs/benchmark.md](docs/benchmark.md)에 있다. 사내 과제와 사내 결과는 이 저장소에 올리지 않는다.
 
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 96개 + 통합 검사 60개
+npm test                    # 단위 테스트 142개 + 통합 검사 66개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -763,6 +792,11 @@ npm run lint                # 구문 검사
 | T24b | `/harness`가 설정한 평가용 환경 변수를 보여줌. `MODEL_HARNESS_BASELINE`이 `MODEL_HARNESS_PROFILES_DIR`보다 우선 |
 | E1, E2 | 평가 실행기가 모든 실행을 기록하고 보고서의 모든 열에 값이 있음. 변형 폴더가 적용되고 보고서가 기준선과 비교해서 판정함 |
 | E3 | 제한 시간을 넘은 pi 실행, 실패한 `setup.sh`, 엔드포인트가 거부한 모델 요청을 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 다시 실행하면 과제의 이전 기록을 바꿈. 과제 폴더 경로에 공백이 있음 |
+| E4 | `check.sh`가 쓴 점수가 기록과 보고서의 `Score` 열에 나옴. `--tasks`의 `s-*`가 과제를 고름. 맞는 과제가 없으면 멈춤 |
+| E5 | `--keep-artifacts`: `artifacts.txt`의 파일을 복사함. 다시 실행하면 이전 것을 지움. 옵션이 없으면 복사하지 않음. 작업 폴더를 벗어나는 경로는 거부 |
+| V1, V2 | 과제 묶음 검증: 올바른 과제는 `ok`(풀이 형식 3가지), 프로그램이 없는 과제는 `no tool`, 결함마다 `FAIL`과 이유. 고른 과제가 모두 `ok`면 종료 코드 0, 사용법 문제는 2 |
+| C1 | 블라인드 비교: 페이지에 두 변형의 결과 파일과 요청이 있고 변형 이름이 없음. 키에 쌍마다 왼쪽 변형이 있음. 선택을 변형별로 셈. 파일을 쓰지 않은 실행은 `No file.`로 나옴. 같은 seed는 같은 키. 키에 없는 쌍과 실행 기록이 없는 변형은 거부 |
+| B1 | 벤치 팩의 모든 과제가 풀이 없이는 실패하고 기준 풀이로는 통과함. 프로그램이 없는 과제는 건너뜀 |
 | P1, P2, P3 | 조사 스크립트: 보고서 내용(reasoning 전달 행과 마지막 절 `Checks to do by hand` 포함), 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 | P4, P5 | 조사 스크립트: assistant 메시지에 `reasoning_content`가 없으면 거부하고 tool 메시지에 이름을 요구하는 엔드포인트에서, 도구 결과 왕복의 형식을 찾고 `needs reasoning_content`를 보고하며 `requiresReasoningContentOnAssistantMessages`와 `requiresToolResultName`을 제안함. `reasoning_content`를 거부하는 엔드포인트에서 `rejects reasoning_content`와 그 모델의 Notes 줄 |
 | D1, D2, D3, D4 | 환경 점검: 올바른 설정에서 필수 항목이 모두 `ok`이고 API 키와 엔드포인트 주소를 출력하지 않음. 오류가 있는 `config.json`이면 종료 코드 1이고 필드 이름을 출력함. 오류 메시지 안의 주소(사용자 정보 포함)와 키를 가림. 프로필 경고는 `ok`와 경고 수, 쓰지 않는 프로필 파일은 `FAIL` |
@@ -778,15 +812,17 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 96개 통과 |
-| 통합 검사 | 60개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 59개 통과, `T6` 건너뜀 |
+| 단위 테스트 | 142개 통과 |
+| 통합 검사 | 66개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 65개 통과, `T6` 건너뜀 |
 | 변이 검사 | 46개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
+| 벤치 팩 | 과제 29개 모두 풀이 없이 실패하고 기준 풀이로 만점 (`B1`, Python 3.13, Icarus Verilog 12). 블라인드 실행 1회: Claude Haiku 5.5가 29개 모두 통과 |
+| 디자인 과제와 비교 페이지 | 기준 페이지 5개와 `eval/compare.mjs`의 페이지를 Chrome에서 확인 |
 
 검증하지 않은 것:
 
-- **실제 모델.** 모든 검사는 모의 엔드포인트의 정해진 응답을 쓴다. 프로필 값이 실제 모델의 성능을 올리는지는 측정하지 않았다. 평가 실행기는 있지만 사내 모델로 측정한 기록은 없다.
+- **실제 모델.** 모든 검사는 모의 엔드포인트의 정해진 응답을 쓴다. 프로필 값이 실제 모델의 성능을 올리는지는 측정하지 않았다. 평가 실행기와 벤치 팩은 있지만 pi와 사내 모델로 측정한 기록은 없다.
 - 실제 사내 엔드포인트의 응답 형식. 조사 스크립트가 이 차이를 찾는다.
 - macOS와 Windows에서의 실행. Windows용 동작(pi를 셸 없이 시작, pi 패키지 탐색, 설정 파일의 BOM과 UTF-16)은 Linux에서 단위 테스트와 `T20`으로 확인했다.
 - pi의 `openai-responses` API. 검사는 `openai-completions`만 쓴다.
@@ -844,9 +880,13 @@ scripts/lint.mjs                      구문 검사
 scripts/lib/pi-command.mjs            pi 시작 방법: node와 pi 스크립트로 시작한다
 eval/run.mjs                          평가 실행기: 과제 묶음을 프로필 변형으로 실행하고 기록을 쓴다
 eval/report.mjs                       평가 보고서: 표와 채택 판정
-eval/lib/                             평가 도구의 부품: bash 찾기, pi 출력 세기, 통계
+eval/validate.mjs                     과제 묶음 검증: 모델 없이 풀이 전과 기준 풀이를 실행한다
+eval/compare.mjs                      블라인드 비교: 두 변형의 결과 파일을 사람이 고르고, 선택을 센다
+eval/lib/                             평가 도구의 부품: bash 찾기, pi 출력 세기, 통계, 과제 고르기, 비교
 eval/tasks/                           예제 평가 과제
-docs/evaluation.md                    평가 절차
+eval/bench/                           벤치 팩: 과제 29개, 기준 풀이, 채점 도구, 기준 결과
+docs/evaluation.md                    평가 도구의 옵션과 기록
+docs/benchmark.md                     사내 벤치마크 절차
 docs/profile-decisions.md             채택한 프로필 값의 기록
 docs/subagents.md                     서브에이전트
 docs/hexaharness.md                   HexaHarness 연결
