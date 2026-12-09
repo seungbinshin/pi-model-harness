@@ -1,1 +1,3 @@
 *.sh text eol=lf
+# The files of the bench pack go to the model and to the checks byte for byte: LF line ends on every system.
+eval/bench/** text=auto eol=lf

@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "The JavaScript files of the bench pack are CommonJS. The package above this directory is an ES module package."
+}

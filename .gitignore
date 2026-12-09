@@ -18,3 +18,4 @@ tests/mock/*.jsonl
 tests/mock/no-models
 tests/mock/slow-models
 tests/mock/limits.json
+__pycache__/
