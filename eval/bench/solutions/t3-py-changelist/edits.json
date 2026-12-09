@@ -1,0 +1,117 @@
+[
+  {
+    "file": "sensorlog/__init__.py",
+    "find": "__version__ = \"1.0.0\"",
+    "put": "__version__ = \"1.1.0\""
+  },
+  {
+    "file": "sensorlog/units.py",
+    "find": "    raise ValueError(\"unknown unit %r\" % (unit,))\n",
+    "put": "    if unit == \"K\":\n        return value - 273.15\n    raise ValueError(\"unknown unit %r\" % (unit,))\n"
+  },
+  {
+    "file": "sensorlog/stats.py",
+    "find": "def summarize(readings):",
+    "put": "def stdev(values):\n    \"\"\"The population standard deviation.\"\"\"\n    center = mean(values)\n    return (sum((value - center) ** 2 for value in values) / len(values)) ** 0.5\n\n\ndef summarize(readings):"
+  },
+  {
+    "file": "sensorlog/stats.py",
+    "find": "\"median\": median(values)}",
+    "put": "\"median\": median(values), \"stdev\": stdev(values)}"
+  },
+  {
+    "file": "sensorlog/clean.py",
+    "find": "        if sensor is not None and name != sensor:\n",
+    "put": "        if sensor is not None and name not in ([sensor] if isinstance(sensor, str) else sensor):\n"
+  },
+  {
+    "file": "sensorlog/report.py",
+    "find": "    lines = [\"%-*s %7s %9s %9s %9s %9s\" % (width, \"sensor\", \"count\", \"min\", \"max\", \"mean\", \"median\")]\n",
+    "put": "    lines = [\"%-*s %7s %9s %9s %9s %9s %9s\" % (width, \"sensor\", \"count\", \"min\", \"max\", \"mean\", \"median\", \"stdev\")]\n"
+  },
+  {
+    "file": "sensorlog/report.py",
+    "find": "        lines.append(\"%-*s %7d %9.2f %9.2f %9.2f %9.2f\" % (width, name, row[\"count\"], row[\"min\"], row[\"max\"], row[\"mean\"], row[\"median\"]))\n",
+    "put": "        lines.append(\"%-*s %7d %9.2f %9.2f %9.2f %9.2f %9.2f\" % (width, name, row[\"count\"], row[\"min\"], row[\"max\"], row[\"mean\"], row[\"median\"], row[\"stdev\"]))\n"
+  },
+  {
+    "file": "sensorlog/report.py",
+    "find": "            \"median\": round(row[\"median\"], 2),\n",
+    "put": "            \"median\": round(row[\"median\"], 2),\n            \"stdev\": round(row[\"stdev\"], 2),\n"
+  },
+  {
+    "file": "sensorlog/report.py",
+    "find": "def resample_csv(rows):\n    \"\"\"The CSV text of the resample command.\"\"\"\n    lines = [\"bucket_start,sensor,mean,count\"]\n",
+    "put": "def resample_csv(rows, agg=\"mean\"):\n    \"\"\"The CSV text of the resample command. agg names the third column.\"\"\"\n    lines = [\"bucket_start,sensor,%s,count\" % agg]\n"
+  },
+  {
+    "file": "sensorlog/resample.py",
+    "find": "def resample(readings, minutes, fill=\"none\"):",
+    "put": "def resample(readings, minutes, fill=\"none\", agg=\"mean\"):"
+  },
+  {
+    "file": "sensorlog/resample.py",
+    "find": "        rows.append((start, sensor, sum(values) / len(values), len(values)))\n",
+    "put": "        value = {\"mean\": sum(values) / len(values), \"min\": min(values), \"max\": max(values)}[agg]\n        rows.append((start, sensor, value, len(values)))\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "import sys\n\nfrom .clean import clean, select\n",
+    "put": "import sys\n\nfrom . import __version__\nfrom .clean import clean, select\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    commands = parser.add_subparsers(dest=\"command\", required=True)\n",
+    "put": "    parser.add_argument(\"--version\", action=\"version\", version=\"sensorlog %s\" % __version__)\n    commands = parser.add_subparsers(dest=\"command\", required=True)\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    stats.add_argument(\"--sensor\", help=\"only this sensor\")\n",
+    "put": "    stats.add_argument(\"--sensor\", action=\"append\", help=\"only this sensor; can be given more than one time\")\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    buckets.add_argument(\"--fill\", choices=[\"none\", \"ffill\"], default=\"none\", help=\"rows for buckets without readings\")\n",
+    "put": "    buckets.add_argument(\"--fill\", choices=[\"none\", \"ffill\"], default=\"none\", help=\"rows for buckets without readings\")\n    buckets.add_argument(\"--agg\", choices=[\"mean\", \"min\", \"max\"], default=\"mean\", help=\"the aggregate of a bucket\")\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    return clean(readings), skipped\n",
+    "put": "    if not readings:\n        raise CommandError(\"no readings\", 3)\n    return clean(readings), skipped\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    out.write(resample_csv(resample(readings, minutes, args.fill)))\n",
+    "put": "    out.write(resample_csv(resample(readings, minutes, args.fill, args.agg), args.agg))\n"
+  },
+  {
+    "file": "tests/test_cli.py",
+    "find": "[\"sensor\", \"count\", \"min\", \"max\", \"mean\", \"median\"])",
+    "put": "[\"sensor\", \"count\", \"min\", \"max\", \"mean\", \"median\", \"stdev\"])"
+  },
+  {
+    "file": "tests/test_cli.py",
+    "find": "[\"boiler\", \"1\", \"100.00\", \"100.00\", \"100.00\", \"100.00\"])",
+    "put": "[\"boiler\", \"1\", \"100.00\", \"100.00\", \"100.00\", \"100.00\", \"0.00\"])"
+  },
+  {
+    "file": "tests/test_cli.py",
+    "find": "[\"hall\", \"3\", \"20.00\", \"25.00\", \"22.00\", \"21.00\"])",
+    "put": "[\"hall\", \"3\", \"20.00\", \"25.00\", \"22.00\", \"21.00\", \"2.16\"])"
+  },
+  {
+    "file": "tests/test_cli.py",
+    "find": "{\"count\": 3, \"min\": 20.0, \"max\": 25.0, \"mean\": 22.0, \"median\": 21.0})",
+    "put": "{\"count\": 3, \"min\": 20.0, \"max\": 25.0, \"mean\": 22.0, \"median\": 21.0, \"stdev\": 2.16})"
+  },
+  {
+    "file": "tests/test_window.py",
+    "find": "[\"a\", \"2\", \"2.00\", \"6.00\", \"4.00\", \"4.00\"])",
+    "put": "[\"a\", \"2\", \"2.00\", \"6.00\", \"4.00\", \"4.00\", \"2.00\"])"
+  },
+  {
+    "file": "tests/test_stats.py",
+    "find": "        self.assertEqual(summary[\"a\"], {\"count\": 3, \"min\": 1.0, \"max\": 6.0, \"mean\": 3.0, \"median\": 2.0})\n",
+    "put": "        self.assertAlmostEqual(summary[\"a\"].pop(\"stdev\"), 2.1602469)\n        self.assertEqual(summary[\"a\"], {\"count\": 3, \"min\": 1.0, \"max\": 6.0, \"mean\": 3.0, \"median\": 2.0})\n"
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "file": "src/parse.js",
+    "find": "  let lastDate = \"\";\n",
+    "put": ""
+  },
+  {
+    "file": "src/parse.js",
+    "find": "      if (event.date < lastDate) throw new EventError(index + 1, `out of order: ${event.date} is before ${lastDate}`);\n      lastDate = event.date;\n",
+    "put": "      const latest = events.reduce((max, earlier) => (earlier.date > max ? earlier.date : max), \"\");\n      if (event.date < latest) throw new EventError(index + 1, `out of order: ${event.date} is before ${latest}`);\n"
+  },
+  {
+    "file": "src/ledger.js",
+    "find": "  for (const event of events) {\n    if (options.asOf && !onOrBefore(event.date, options.asOf)) continue;\n    applyEvent(stock, event);\n  }\n",
+    "put": "  events.forEach((event, index) => {\n    if (options.asOf && !onOrBefore(event.date, options.asOf)) return;\n    const receivedBefore = events.slice(0, index).some((earlier) => earlier.type === \"receive\" && earlier.sku === event.sku);\n    if (event.type !== \"receive\" && !receivedBefore) {\n      throw new EventError(event.line, `${event.type} of ${event.sku}, which was never received`);\n    }\n    applyEvent(stock, event);\n  });\n"
+  }
+]

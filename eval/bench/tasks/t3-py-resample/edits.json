@@ -1,0 +1,34 @@
+[
+  {
+    "file": "sensorlog/cli.py",
+    "find": "from .report import resample_csv, stats_json, stats_table\nfrom .resample import resample\n",
+    "put": "from .report import stats_json, stats_table\n"
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    buckets = commands.add_parser(\"resample\", help=\"the mean of each time bucket\")\n    buckets.add_argument(\"file\")\n    buckets.add_argument(\"--minutes\", required=True, help=\"the size of a bucket\")\n    buckets.add_argument(\"--fill\", choices=[\"none\", \"ffill\"], default=\"none\", help=\"rows for buckets without readings\")\n",
+    "put": ""
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "def run_resample(args, out):\n    minutes = int(args.minutes) if args.minutes.isdigit() else 0\n    if minutes < 1 or 1440 % minutes != 0:\n        raise CommandError(\"--minutes must be a whole number that divides 1440\", 2)\n    readings, _ = load(args.file)\n    out.write(resample_csv(resample(readings, minutes, args.fill)))\n\n\n",
+    "put": ""
+  },
+  {
+    "file": "sensorlog/cli.py",
+    "find": "    \"resample\": run_resample,\n",
+    "put": ""
+  },
+  {
+    "file": "sensorlog/report.py",
+    "find": "import json\n\nfrom .reader import TIME_FORM\n",
+    "put": "import json\n"
+  },
+  {
+    "file": "sensorlog/report.py",
+    "find": "\n\ndef resample_csv(rows):\n    \"\"\"The CSV text of the resample command.\"\"\"\n    lines = [\"bucket_start,sensor,mean,count\"]\n    for start, sensor, value, count in rows:\n        lines.append(\"%s,%s,%.2f,%d\" % (start.strftime(TIME_FORM), sensor, value, count))\n    return \"\\n\".join(lines) + \"\\n\"\n",
+    "put": ""
+  },
+  { "remove": "sensorlog/resample.py" },
+  { "remove": "tests/test_resample.py" }
+]

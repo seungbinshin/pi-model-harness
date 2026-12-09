@@ -1,0 +1,42 @@
+[
+  {
+    "name": "a sku at its min is listed",
+    "find": ".filter((row) => row.onHand < row.min)",
+    "put": ".filter((row) => row.onHand <= row.min)"
+  },
+  {
+    "name": "the quantity to order is the target",
+    "find": "order: target - onHand }))",
+    "put": "order: target }))"
+  },
+  {
+    "name": "a sku that the stock does not have is left out",
+    "find": "  return thresholds\n    .map(",
+    "put": "  return thresholds\n    .filter(({ sku }) => stock.has(sku))\n    .map("
+  },
+  {
+    "name": "the result is not sorted",
+    "find": "\n    .sort((a, b) => (a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : 0));",
+    "put": ";"
+  },
+  {
+    "name": "the header line is not needed",
+    "find": "  if (lines.length === 0 || lines[0].trim() !== HEADER) throw new Error(`the thresholds file must start with the line \"${HEADER}\"`);\n",
+    "put": ""
+  },
+  {
+    "name": "a target that is less than min is accepted",
+    "find": " || Number(target) < Number(min)) {",
+    "put": ") {"
+  },
+  {
+    "name": "spaces around a field are not ignored",
+    "find": "const parts = line.split(\",\").map((part) => part.trim());",
+    "put": "const parts = line.split(\",\");"
+  },
+  {
+    "name": "a min that is not a number is accepted",
+    "find": "!/^\\d+$/.test(min) || ",
+    "put": ""
+  }
+]
