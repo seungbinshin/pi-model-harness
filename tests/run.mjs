@@ -981,6 +981,58 @@ test("E5", () => {
 			`afterSecondCall=${afterB} withoutFlag=${filesC} ${(runA.stderr || runD.stderr || "").trim().split("\n").pop() ?? ""}`);
 });
 
+/** A task set and its solutions for eval/validate.mjs, in directories whose names have a space. Three correct tasks, three with a defect, one that needs a program. */
+function validateSet() {
+	const tasks = join(temp, "validate tasks");
+	const solutions = join(temp, "validate solutions");
+	const write = (dir, files) => {
+		mkdirSync(dir, { recursive: true });
+		for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+	};
+	const task = (id, setup, checkScript) => write(join(tasks, id), { "prompt.md": "Do the task.\n", "setup.sh": setup, "check.sh": checkScript });
+	const solution = (id, files) => write(join(solutions, id), files);
+	task("good", "printf 'in\\n' > in.txt\n", 'if test -f out.txt; then printf \'2/2\\n\' > "$SCORE_FILE"; exit 0; fi\nprintf \'0/2\\n\' > "$SCORE_FILE"\nexit 1\n');
+	solution("good", { "out.txt": "out\n" });
+	task("good-solve", "true\n", "test -f made.txt && ! test -f data.txt\n");
+	solution("good-solve", { "solve.sh": 'cp "$SOLUTION_DIR/data.txt" made.txt\n', "data.txt": "x\n" });
+	task("good-patch", "printf 'one\\n' > a.txt\n", "grep -q two a.txt\n");
+	solution("good-patch", { "fix.patch": "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n" });
+	task("passes-early", "true\n", "true\n");
+	solution("passes-early", { "x.txt": "x\n" });
+	task("bad-solution", "true\n", "test -f needed.txt\n");
+	solution("bad-solution", { "other.txt": "x\n" });
+	task("needs-tool", 'echo "MISSING: no-such-tool" >&2\nexit 97\n', "true\n");
+	solution("needs-tool", { "x.txt": "x\n" });
+	task("no-solution", "true\n", "false\n");
+	return { tasks, solutions };
+}
+
+test("V1 V2", () => {
+	const { tasks, solutions } = validateSet();
+	const all = evalTool("validate.mjs", ["--tasks-dir", tasks, "--solutions-dir", solutions]);
+	const want = [
+		/^ok +good +0\/2 -> 2\/2 +[\d.]+ s$/m,
+		/^ok +good-solve +- -> - +[\d.]+ s$/m,
+		/^ok +good-patch +- -> - +[\d.]+ s$/m,
+		/^no tool +needs-tool +MISSING: no-such-tool$/m,
+		/^FAIL +passes-early +the check passes before the solution$/m,
+		/^FAIL +bad-solution +the check fails with the solution \(exit 1\)$/m,
+		/^FAIL +no-solution +no solution: .*no-solution is not there$/m,
+		/^3 ok, 1 no tool, 3 failed$/m,
+		/^Runnable tasks \(for --tasks\): good,good-patch,good-solve$/m,
+	];
+	check("V1", "validation of a task set: a correct task is ok, a task that needs a program is named, and each defect of a task or its solution fails with its reason",
+		all.status === 1 && want.every((line) => line.test(all.stdout)),
+		`exit=${all.status} found=${want.map((line) => (line.test(all.stdout) ? "1" : "0")).join("")} ${all.stdout.trim().split("\n").join(" | ")} ${all.stderr.trim().split("\n").pop() ?? ""}`);
+	// The default solutions directory is "solutions" beside the task set: here it is not there, so --solutions-dir is needed for the good tasks.
+	const good = evalTool("validate.mjs", ["--tasks-dir", tasks, "--solutions-dir", solutions, "--tasks", "good*"]);
+	const usage = evalTool("validate.mjs", ["--tasks-dir", tasks, "--no-such-option"]);
+	const noSet = evalTool("validate.mjs", ["--tasks-dir", join(temp, "no such task set")]);
+	check("V2", "validation of selected tasks ends with status 0 when all are ok, and a usage problem ends with status 2",
+		good.status === 0 && /^3 ok, 0 no tool, 0 failed$/m.test(good.stdout) && usage.status === 2 && /unknown option --no-such-option/.test(usage.stderr) && noSet.status === 2,
+		`exit=${good.status}/${usage.status}/${noSet.status} ${good.stdout.trim().split("\n").slice(-2).join(" | ")} ${usage.stderr.trim()}`);
+});
+
 // The endpoint probe: scripts/probe-endpoint.mjs writes the facts that config.json needs.
 const probe = (args) => spawnSync(process.execPath, [join(root, "scripts", "probe-endpoint.mjs"), ...args], { cwd: work, encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, timeout: TIMEOUT });
 const suggestion = (report) => {
