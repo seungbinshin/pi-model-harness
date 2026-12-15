@@ -60,6 +60,21 @@ const MUTATIONS = [
 	{ fail: ["T23"], what: "the baseline writes the no-profile warning", find: "&& ours && !baseline ?", put: "&& ours ?" },
 	{ fail: ["T24"], what: "MODEL_HARNESS_LOG does not replace the log file of config.json", find: "const logSetting = evalLog || cfg?.log;", put: "const logSetting = cfg?.log;" },
 	{ fail: ["T24b"], what: "/harness does not name the evaluation variables", find: "...evaluationLines,", put: "" },
+	// The delegation testbench: scripts/delegation.mjs and its libraries.
+	{ fail: ["M1"], what: "the testbench does not give its own log file to pi", file: "scripts/delegation.mjs", find: 'PI_OFFLINE: "1", MODEL_HARNESS_LOG: logFile };', put: 'PI_OFFLINE: "1" };' },
+	{ fail: ["M2"], what: "a model id that pi does not know passes", file: "scripts/lib/delegation.mjs", find: "if (/not found for provider/i.test(probe.stderr)) return fail(", put: "if (false) return fail(" },
+	{ fail: ["M2"], what: "one model for every agent passes", file: "scripts/lib/delegation.mjs", find: 'if (others.length === 0) return { status: "FAIL",', put: 'if (false) return { status: "FAIL",' },
+	{ fail: ["M2"], what: "two names of one model are two models", file: "scripts/lib/delegation.mjs", find: "const otherModel = modelKey(apply.underlying) !== modelKey(main.underlying);", put: "const otherModel = apply.underlying !== main.underlying;" },
+	{ fail: ["M3"], what: "an agent process of the stage agents starts as a main process", file: "scripts/delegation.mjs", find: 'role: "subagent", events: `run-', put: 'role: "main", events: `run-' },
+	{ fail: ["M3"], what: "a model request that failed is not reported for an agent process", file: "scripts/lib/delegation.mjs", find: "if (run.result.errorTurns > 0) return fail(`the model request failed: ${run.result.firstError}`);", put: "" },
+	{ fail: ["M3"], what: "a later stage uses an agent whose run failed", file: "scripts/delegation.mjs", find: 'if (verdict.status === "FAIL") failedRuns.add(agent.name);', put: "" },
+	{ fail: ["M4"], what: "the main process of the stage single has every tool", file: "scripts/delegation.mjs", find: '...mainArgs, "--tools", "subagent"]', put: "...mainArgs]" },
+	{ fail: ["M4"], what: "the stage single passes with no subagent call", file: "scripts/lib/delegation.mjs", find: "if (calls.length === 0) return fail(errorTurns > 0 ? requestFailed :", put: "if (false) return fail(errorTurns > 0 ? requestFailed :" },
+	{ fail: ["M5"], what: "the test files are not put back before they run", file: "scripts/delegation.mjs", find: 'cpSync(join(source, "test"), join(project, "test"), { recursive: true, force: true });', put: "" },
+	{ fail: ["M5"], what: "a call that is not in parallel mode passes", file: "scripts/lib/delegation.mjs", find: 'const parallelCalls = calls.filter((call) => call.mode === "parallel" && workerTasks(call) >= 2);', put: "const parallelCalls = calls.filter((call) => workerTasks(call) >= 1);" },
+	{ fail: ["M5"], what: "the stage parallel passes when a test of the project fails", file: "scripts/lib/delegation.mjs", find: "if (passed < tests.length) return fail(", put: "if (false) return fail(" },
+	{ fail: ["M6"], what: "the output of the testbench shows the endpoint address", file: "scripts/delegation.mjs", find: "const hide = (text) => hideSecrets(text, secrets);", put: "const hide = (text) => text;" },
+	{ fail: ["M6"], what: "a pi run of the testbench has no time limit", file: "scripts/lib/pi-run.mjs", find: "timedOut = true;\n\t\t\tstopTree(child);", put: "" },
 ];
 
 const only = process.argv.slice(2).map(Number);
