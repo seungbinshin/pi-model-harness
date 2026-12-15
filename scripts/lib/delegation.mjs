@@ -105,7 +105,8 @@ export function probeArgs(agent) {
 
 /**
  * The arguments of the child process, as pi's subagent example (pi 1.8.0) gives them.
- * An agent with no model line runs on the model of the main session.
+ * An agent with no model line runs on the model of the main session. (The example gives such an agent the thinking level
+ * of the main session too. The testbench does not: the level does not change what it checks.)
  * @param {{ model?: string, tools?: string[] }} agent
  * @param {{ task: string, promptFile?: string, mainModel?: string }} options promptFile: a file with the system prompt of the agent
  * @returns {string[]}
@@ -180,6 +181,18 @@ export function readLog(text) {
 		});
 	}
 	return { applies, problems };
+}
+
+/**
+ * The "apply" line of one pi process: the last line with its process id.
+ * When pi was started through a wrapper program, the id of the wrapper is not the id in the log. Then one line is not ambiguous.
+ * @template {{ pid: number }} A
+ * @param {A[]} applies the lines that were written while the process ran
+ * @param {number | undefined} pid the id of the process that the testbench started
+ * @returns {A | undefined}
+ */
+export function applyOf(applies, pid) {
+	return applies.findLast((a) => a.pid === pid) ?? (applies.length === 1 ? applies[0] : undefined);
 }
 
 // --- The records of "pi --mode json" ---
@@ -400,7 +413,7 @@ export function judgeSingle({ run, agent, token, applies, expectedModel, timeout
 /**
  * The verdict of the stage "parallel": the main model gives 2 or more tasks to worker agents in one call, the workers run on their
  * model, and the tests of the demo project pass.
- * @param {{ run: { exit: number | null, timedOut: boolean, wallMs: number, stderr: string, result: ReturnType<ReturnType<typeof collectRun>["result"]> }, applies: { role: string, model: string, timeMs: number }[], expectedModel: string, tests: { name: string, passed: boolean }[], timeoutMs: number, worker?: string }} facts
+ * @param {{ run: { exit: number | null, timedOut: boolean, wallMs: number, stderr: string, result: ReturnType<ReturnType<typeof collectRun>["result"]> }, applies: { pid: number, role: string, model: string, timeMs: number }[], expectedModel: string, tests: { name: string, passed: boolean }[], timeoutMs: number, worker?: string }} facts
  * @returns {{ status: "ok" | "FAIL", detail: string }}
  */
 export function judgeParallel({ run, applies, expectedModel, tests, timeoutMs, worker = "worker" }) {
@@ -418,7 +431,8 @@ export function judgeParallel({ run, applies, expectedModel, tests, timeoutMs, w
 	}
 	const good = parallelCalls.filter((call) => callProblem(call) === "");
 	if (good.length === 0) return fail(callProblem(/** @type {(typeof parallelCalls)[number]} */ (parallelCalls.at(-1))));
-	const workers = applies.filter((a) => a.role === "subagent" && a.model === expectedModel);
+	// A process can write more than one "apply" line. The first line of each process counts.
+	const workers = applies.filter((a, i) => a.role === "subagent" && a.model === expectedModel && applies.findIndex((b) => b.pid === a.pid) === i);
 	if (workers.length < 2) return fail(`the harness log has ${many(workers.length, "subagent process", "subagent processes")} with the model ${expectedModel}; 2 or more are necessary`);
 	if (passed < tests.length) return fail(`${testsText} (failed: ${tests.filter((t) => !t.passed).map((t) => t.name).join(", ")})`);
 	const times = workers.map((a) => a.timeMs).filter(Number.isFinite);

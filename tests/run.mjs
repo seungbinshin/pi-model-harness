@@ -1353,6 +1353,10 @@ test("M2", () => {
 	// f. The prompt template is not in the agent directory: a warning. The stage "parallel" uses the example of the package.
 	const noPrompt = delegation(["--static"], makeDelegationAgent("agent-delegation-no-prompt", { prompt: "" }));
 	const noPromptLine = benchLine(noPrompt.out, "fanout prompt");
+	// g. The package is not installed in the agent directory: the extension writes no log line, and the other checks do not run.
+	const noPackageDir = makeDelegationAgent("agent-delegation-no-package");
+	writeFileSync(join(noPackageDir, "settings.json"), JSON.stringify({ packages: [] }));
+	const noPackage = delegation(["--static"], noPackageDir);
 	const pass = noTool.status === 1 && toolLine.startsWith("FAIL") && toolLine.includes("no tool with the name subagent") && benchLine(noTool.out, "main session").startsWith("ok ")
 		&& badModels.status === 1 && vision.startsWith("FAIL") && vision.includes('pi does not know the model "internal/nope-latest"') && worker.startsWith("FAIL") && worker.includes('pi cannot start with the model "claude-sonnet-4-5"')
 		&& plain.startsWith("warn") && plain.includes("no model line") && scout.startsWith("ok ") && others.startsWith("ok ") && others.includes("1 of 3 agents") && longName.startsWith("warn") && badModels.out.includes("notes.md") && badModels.out.includes("no front matter")
@@ -1361,11 +1365,12 @@ test("M2", () => {
 		&& badMain.status === 1 && benchLine(badMain.out, "main session").startsWith("FAIL") && benchLine(badMain.out, "main session").includes("internal/nope-latest")
 		&& noProfile.status === 0 && noProfileLine.startsWith("warn") && noProfileLine.includes("internal/mystery-latest") && noProfileLine.includes("no profile matches this model") && noProfile.out.includes("All checks passed (1 warning).")
 		&& noPrompt.status === 0 && noPromptLine.startsWith("warn") && noPromptLine.includes("examples/prompts/fanout.md")
+		&& noPackage.status === 1 && benchLine(noPackage.out, "main session").startsWith("FAIL") && noPackage.out.includes("The other checks did not run.") && !benchLine(noPackage.out, "agents")
 		&& requests().length === 0;
 	check("M2", "delegation testbench, static part: no subagent tool, a model id that pi does not know, one model for every agent, no agents and a main model that pi does not know each fail their line; a main model with no profile is a warning",
 		pass,
 		`noTool: exit=${noTool.status} ${JSON.stringify(toolLine)}; badModels: exit=${badModels.status} ${JSON.stringify([vision, worker, plain, scout, others, longName])}; oneModel: exit=${oneModel.status} ${JSON.stringify([twin, oneModelLine])}; `
-			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; noPrompt: exit=${noPrompt.status} ${JSON.stringify(noPromptLine)}; chatRequests=${requests().length}`);
+			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; noPrompt: exit=${noPrompt.status} ${JSON.stringify(noPromptLine)}; noPackage: exit=${noPackage.status} ${JSON.stringify(benchLine(noPackage.out, "main session"))}; chatRequests=${requests().length}`);
 });
 
 /** One run of the testbench while a flag file of the mock endpoint is there. */
@@ -1502,6 +1507,39 @@ test("M6", () => {
 			&& benchLine(hidden.out, "main session").startsWith("warn") && hidden.out.includes("problem at the start of pi") && hidden.out.includes("<hidden>") && leaked.length === 0,
 		`all: exit=${all.status} notOk=${JSON.stringify(notOk)}; usage not refused=${JSON.stringify(notRefused)} help=${help.status}; slow: exit=${slow.status} ${JSON.stringify(benchLine(slow.out, "run scout"))} ms=${slowMs}; `
 			+ `hidden: ${JSON.stringify(benchLine(hidden.out, "main session"))} hasHidden=${hidden.out.includes("<hidden>")} leaked=${JSON.stringify(leaked)}`);
+});
+
+test("M7", async () => {
+	if (!hasSubagent) return check("M7", "delegation testbench: SIGINT stops the pi run in progress", null, NO_SUBAGENT);
+	if (process.platform === "win32") return check("M7", "delegation testbench: SIGINT stops the pi run in progress", null, "Windows has no SIGINT for a child process");
+	// The agent answers after 30 s. The testbench gets SIGINT when the agent process runs.
+	const dir = makeDelegationAgent("agent-delegation-sigint", { agents: { "scout.md": exampleAgents["scout.md"] } });
+	const workDir = join(temp, `delegation-${++delegationRuns}`);
+	flag("delegation-slow");
+	reset();
+	const started = Date.now();
+	const child = spawn(process.execPath, [join(root, "scripts", "delegation.mjs"), "--agent-dir", dir, "--work-dir", workDir, "--stages", "agents"], { cwd: work, env: envFor(agentDir), stdio: ["ignore", "pipe", "pipe"] });
+	let stderr = "";
+	child.stderr.on("data", (data) => (stderr += data));
+	const closed = new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal })));
+	// The request of the agent process is at the endpoint: the run is in progress.
+	while (requests().length === 0 && Date.now() - started < TIMEOUT) await new Promise((resolve) => setTimeout(resolve, 100));
+	const agentPid = jsonl(join(workDir, "harness.log")).filter((r) => r.event === "apply").at(-1)?.pid;
+	child.kill("SIGINT");
+	const end = await Promise.race([closed, new Promise((resolve) => setTimeout(() => resolve({ code: "no exit in 15 s" }), 15000))]);
+	if (end.code === "no exit in 15 s") child.kill("SIGKILL");
+	const alive = (pid) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const stoppedMs = Date.now() - started;
+	check("M7", "delegation testbench: SIGINT stops the pi run in progress, and the testbench ends with status 130",
+		end.code === 130 && stderr.includes("SIGINT") && typeof agentPid === "number" && !alive(agentPid) && stoppedMs < 25000,
+		`exit=${end.code} signal=${end.signal} agentPid=${agentPid} agentAlive=${typeof agentPid === "number" ? alive(agentPid) : "?"} ms=${stoppedMs} stderr=${JSON.stringify(stderr.trim().split("\n").at(-1))}`);
 });
 
 let mock;

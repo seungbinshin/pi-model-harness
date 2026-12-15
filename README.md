@@ -152,11 +152,11 @@ npm test
 기대 결과:
 
 ```
-# pass 186
+# pass 188
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-71 passed, 0 failed, 1 skipped
+72 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -325,7 +325,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `72 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
+기대 결과: `73 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
 
 폐쇄망에서는 HexaHarness의 첫 실행에 Python 3.12 이상과 패키지 색인 미러가 필요하다. 실제 모델로만 할 수 있는 확인도 1개 있다: `change` 작업 1개를 `complete`까지 끝낸다. 자세한 내용은 [docs/hexaharness.md](docs/hexaharness.md)에 있다.
 
@@ -758,7 +758,7 @@ node eval/report.mjs eval/results --baseline default
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 186개 + 통합 검사 72개
+npm test                    # 단위 테스트 188개 + 통합 검사 73개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -830,8 +830,9 @@ npm run lint                # 구문 검사
 | M4 | 위임 테스트벤치 `single` 단계: 메인 모델이 `subagent` 도구만 가지고 에이전트를 호출하고, 에이전트가 자기 모델로 실행되고, 토큰이 돌아옴. 호출하지 않는 메인 모델, 없는 에이전트 이름, `subagent` 도구가 없는 경우는 통과하지 않음 |
 | M5 | 위임 테스트벤치 `parallel` 단계: `/fanout` 프롬프트로 과제 3개가 한 번의 병렬 호출로 `worker` 프로세스 3개에 가고 데모 프로젝트의 테스트가 통과함. 단일 호출, 틀린 코드, 테스트 파일을 고친 경우, 호출하지 않은 경우, `worker`가 없는 경우는 `FAIL`. 에이전트 폴더의 프롬프트 템플릿을 씀 |
 | M6 | 위임 테스트벤치: 옵션 없이 모든 단계가 실행되고 통과함. 사용법 오류는 종료 코드 2. 제한 시간을 넘은 실행은 `FAIL`. 엔드포인트 주소와 API 키를 출력하지 않음 |
+| M7 | 위임 테스트벤치: SIGINT를 받으면 실행 중인 pi 프로세스를 멈추고 종료 코드 130으로 끝남. Windows에서는 건너뜀 |
 
-`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 60개다.
+`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 61개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -842,14 +843,14 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 186개 통과 |
-| 통합 검사 | 72개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 71개 통과, `T6` 건너뜀 |
-| 변이 검사 | 60개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 단위 테스트 | 188개 통과 |
+| 통합 검사 | 73개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 72개 통과, `T6` 건너뜀 |
+| 변이 검사 | 61개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 | 벤치 팩 | 과제 29개 모두 풀이 없이 실패하고 기준 풀이로 만점 (`B1`, Python 3.13, Icarus Verilog 12). 블라인드 실행 1회: Claude Haiku 5.5가 29개 모두 통과 |
 | 디자인 과제와 비교 페이지 | 기준 페이지 5개와 `eval/compare.mjs`의 페이지를 Chrome에서 확인 |
-| 위임 예제와 테스트벤치 | 예제 에이전트 3개와 `/fanout` 프롬프트를 설치한 설정에서 테스트벤치의 모든 단계가 통과 (`M1`~`M6`). 모의 엔드포인트가 메인 모델, 에이전트, `worker`의 답을 냄. 데모 프로젝트는 풀이 없이 실패하고 기준 풀이로 통과 |
+| 위임 예제와 테스트벤치 | 예제 에이전트 3개와 `/fanout` 프롬프트를 설치한 설정에서 테스트벤치의 모든 단계가 통과 (`M1`~`M7`). 모의 엔드포인트가 메인 모델, 에이전트, `worker`의 답을 냄. 데모 프로젝트는 풀이 없이 실패하고 기준 풀이로 통과 |
 
 검증하지 않은 것:
 

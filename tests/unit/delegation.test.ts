@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	applyOf,
 	childArgs,
 	collectRun,
 	describeExtensionFiles,
@@ -99,6 +100,19 @@ test("readLog: the apply lines and the startup problems, and a line that is not 
 	assert.equal(log.applies.length, 2);
 	assert.deepEqual(log.applies[1], { pid: 709, role: "subagent", model: "internal/vision-latest", underlying: "Qwen/Qwen3.6-35B-A3B", profile: "qwen3.6-35b-a3b", tools: ["read", "ls"], timeMs: Date.parse("2026-12-15T01:31:05.594Z") });
 	assert.deepEqual(readLog(""), { applies: [], problems: [] });
+});
+
+test("applyOf: the last apply line of the process, or the one line when the process id is not the id of pi", () => {
+	const a = { pid: 1, role: "main", model: "m1", underlying: "u1", profile: "p1", tools: [], timeMs: 1 };
+	const b = { ...a, pid: 2, model: "m2" };
+	const later = { ...a, model: "m3" };
+	assert.equal(applyOf([a, b, later], 1), later);
+	assert.equal(applyOf([a, b], 2), b);
+	// pi was started through a wrapper: the id of the wrapper is not the id in the log. One line is not ambiguous.
+	assert.equal(applyOf([b], 77), b);
+	assert.equal(applyOf([a, b], 77), undefined);
+	assert.equal(applyOf([], 1), undefined);
+	assert.equal(applyOf([a], undefined), a);
 });
 
 // --- collectRun ---
@@ -376,6 +390,14 @@ test("judgeParallel: each way to fail has its own text", () => {
 	assert.match(parallel(mainRun([parallelCall(3, { done: false })], "x")).detail, /the subagent call did not end/);
 	assert.match(parallel(mainRun([], "", { timedOut: true, exit: null })).detail, /no answer in 600 s/);
 	for (const verdict of [parallel(mainRun([], "x")), parallel(mainRun([parallelCall(1)], "x"))]) assert.equal(verdict.status, "FAIL");
+});
+
+test("judgeParallel: two apply lines of one process are one process", () => {
+	const verdict = parallel(mainRun([parallelCall()], "x"), [workerApply(11, 1000), workerApply(11, 1500), workerApply(11, 1900)]);
+	assert.equal(verdict.status, "FAIL");
+	assert.match(verdict.detail, /the harness log has 1 subagent process with the model internal\/llm-latest; 2 or more are necessary/);
+	const two = parallel(mainRun([parallelCall(2)], "x", { wallMs: 5000 }), [workerApply(11, 1000), workerApply(11, 1500), workerApply(12, 1200)]);
+	assert.match(two.detail, /2 worker processes on internal\/llm-latest started in 0\.2 s/);
 });
 
 test("judgeParallel: a second parallel call is counted, and other calls before it are permitted", () => {

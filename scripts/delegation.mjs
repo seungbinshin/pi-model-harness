@@ -34,7 +34,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nodeVersionOk } from "./doctor.mjs";
-import { childArgs, collectRun, describeExtensionFiles, errorLine, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
+import { applyOf, childArgs, collectRun, describeExtensionFiles, errorLine, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
 import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
 import { probePi, running, runPi } from "./lib/pi-run.mjs";
 import { stopTree } from "./lib/process-tree.mjs";
@@ -195,7 +195,7 @@ async function main(args) {
 	// --- Checks with no model request ---
 	const mainProbe = await probePi({ pi, args: mainArgs, cwd: emptyDir, env: envFor("main"), timeoutMs: PROBE_TIMEOUT_MS });
 	const mainLog = newLog();
-	const mainApply = mainLog.applies.findLast((a) => a.pid === mainProbe.pid);
+	const mainApply = applyOf(mainLog.applies, mainProbe.pid);
 	const mainProblem = mainProbe.startError ? `pi did not start (${pi.how}): ${mainProbe.startError}`
 		: mainProbe.timedOut ? `pi did not start in ${PROBE_TIMEOUT_MS / 1000} s`
 		: mainProbe.exit !== 0 ? `pi ended with status ${mainProbe.exit}: ${errorLine(mainProbe.stderr) || "no message"}`
@@ -232,7 +232,7 @@ async function main(args) {
 		let probe;
 		if (agent.model) {
 			const run = await probePi({ pi, args: probeArgs(agent), cwd: emptyDir, env: envFor("subagent"), timeoutMs: PROBE_TIMEOUT_MS });
-			probe = { exit: run.exit, stderr: run.startError || run.stderr, timedOut: run.timedOut, apply: newLog().applies.findLast((a) => a.pid === run.pid) };
+			probe = { exit: run.exit, stderr: run.startError || run.stderr, timedOut: run.timedOut, apply: applyOf(newLog().applies, run.pid) };
 		}
 		const verdict = judgeAgentProbe({ agent, probe, main: mainModel });
 		verdicts.set(agent.name, verdict);
@@ -275,7 +275,7 @@ async function main(args) {
 			if (promptFile) writeFileSync(promptFile, agent.prompt);
 			const args = childArgs(agent, { task: `Answer with the one word ${READY}. Do not use a tool.`, promptFile, mainModel: mainModel.model });
 			const done = await run({ args, cwd: emptyDir, role: "subagent", events: `run-${safe(agent.name)}.jsonl` });
-			const verdict = judgeRun({ run: done, apply: newLog().applies.findLast((a) => a.pid === done.pid), word: READY, timeoutMs: options.timeoutMs });
+			const verdict = judgeRun({ run: done, apply: applyOf(newLog().applies, done.pid), word: READY, timeoutMs: options.timeoutMs });
 			if (verdict.status === "FAIL") failedRuns.add(agent.name);
 			line(verdict.status, `run ${agent.name}`, verdict.detail);
 		}
