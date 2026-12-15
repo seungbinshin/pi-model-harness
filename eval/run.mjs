@@ -20,7 +20,7 @@
 //   --keep-artifacts          also copy the files that the artifacts.txt of a task lists to <task>-<n>.artifacts/ (these files are model output)
 // Record: <out>/<YYYY-MM-DD>/<model>/<variant>/<task>-<n>.jsonl. Exit status: 0 when every run was recorded, 2 for a usage or setup problem.
 // PI_PACKAGE_DIR: the folder of the pi package, when it is not found automatically. PI_BIN: another pi to run (as in tests/run.mjs).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
@@ -28,13 +28,13 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { checkConfig, decodeText } from "../extensions/model-harness/profile.ts";
 import { findPiPackage, piInvocation } from "../scripts/lib/pi-command.mjs";
+import { stopTree } from "../scripts/lib/process-tree.mjs";
 import { countHarnessLog, countHexaEvents, createEventCounter } from "./lib/events.mjs";
 import { findBash, runScript } from "./lib/shell.mjs";
 import { copyArtifacts, parseArtifactList, parseScore, selectTasks } from "./lib/tasks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT_TIMEOUT_MS = 120000;
-const STOP_GRACE_MS = 3000; // time for pi to stop its own commands after SIGTERM
 
 /** A usage or setup problem: one message, exit status 2. */
 function fail(message) {
@@ -164,36 +164,6 @@ if (version.status !== 0) fail(`pi not found: pi did not start (${pi.how}): ${ve
 // --- Stop: the time limit, SIGINT and SIGTERM ---
 /** The temporary directories and the pi process of the run in progress. */
 const current = { dirs: /** @type {string[]} */ ([]), child: /** @type {import("node:child_process").ChildProcess | undefined} */ (undefined) };
-
-/**
- * Stops pi and the child processes of pi.
- * Linux and macOS: pi has its own process group. pi starts the commands of its bash tool in their own process groups and stops them
- * when it gets SIGTERM. So the group gets SIGTERM first, then SIGKILL for what is left after a short time.
- * Windows: taskkill stops the process tree.
- */
-function stopTree(child, onKilled = () => {}) {
-	if (!child.pid || child.exitCode !== null || child.signalCode !== null) return onKilled();
-	if (process.platform === "win32") {
-		try {
-			execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-		} catch {
-			// The process ended already.
-		}
-		return onKilled();
-	}
-	const signal = (name) => {
-		try {
-			process.kill(-(/** @type {number} */ (child.pid)), name);
-		} catch {
-			// The group ended already.
-		}
-	};
-	signal("SIGTERM");
-	setTimeout(() => {
-		signal("SIGKILL");
-		onKilled();
-	}, STOP_GRACE_MS);
-}
 
 function removeDirs(dirs) {
 	for (const dir of dirs) {

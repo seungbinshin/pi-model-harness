@@ -25,6 +25,7 @@ import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findBash } from "../eval/lib/shell.mjs";
 import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
+import { expandHome, hideSecrets, readSettings, secretsOf } from "./lib/settings.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -70,42 +71,6 @@ function parseOptions(args) {
 		else throw new Error(`Unknown option: ${arg}`);
 	}
 	return options;
-}
-
-/** "~" and "~/x" ("~\x" on Windows) start at the home directory, as in pi. */
-const expandHome = (path) =>
-	path === "~" ? homedir() : path.startsWith("~/") || (process.platform === "win32" && path.startsWith("~\\")) ? join(homedir(), path.slice(2)) : path;
-
-/**
- * A settings file: { missing: true }, { value } or { problem }.
- * The message of JSON.parse can have a part of the text, and the text can have the API key or the endpoint address.
- * So a message with a quote character is not shown.
- */
-function readSettings(path, decodeText) {
-	if (!existsSync(path)) return { missing: true };
-	try {
-		return { value: JSON.parse(decodeText(readFileSync(path))) };
-	} catch (error) {
-		const message = String(error?.message ?? error);
-		return { problem: message.includes('"') ? "not valid JSON" : `not valid JSON (${message})` };
-	}
-}
-
-/** The text that the output must not show: the API key, the header values, and the address of the endpoint. Longest first. */
-function secretsOf(config, envRef) {
-	const texts = [];
-	const add = (value) => {
-		if (typeof value === "string" && value.length >= 4) texts.push(value);
-	};
-	if (typeof config.apiKey === "string") add(envRef(config.apiKey));
-	if (typeof config.headers === "object" && config.headers !== null) for (const value of Object.values(config.headers)) if (typeof value === "string") add(envRef(value));
-	const url = typeof config.baseUrl === "string" ? /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(config.baseUrl) : null;
-	if (url) {
-		add(url[0]); // scheme, user, host and port: always 4 characters or more
-		add(url[1]); // user, host and port
-		add(url[1].replace(/^.*@/, "").replace(/:\d+$/, "")); // the host
-	}
-	return [...new Set(texts)].sort((a, b) => b.length - a.length);
 }
 
 const firstLine = (text) => String(text ?? "").trim().split(/\r?\n/)[0];
@@ -173,7 +138,7 @@ async function main(args) {
 
 	const results = [];
 	const hidden = []; // filled when config.json is read
-	const hide = (text) => hidden.reduce((out, secret) => out.split(secret).join("<hidden>"), text);
+	const hide = (text) => hideSecrets(text, hidden);
 	const line = (status, name, required, detail, more = []) => {
 		results.push({ status, name, required });
 		console.log(hide(`${status.padEnd(6)}${name.padEnd(14)}${detail}`));
