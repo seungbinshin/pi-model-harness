@@ -49,7 +49,8 @@ function scalar(raw) {
 }
 
 /**
- * One agent definition, as pi's subagent example reads it: front matter with name, description, tools and model, then the system prompt.
+ * One agent definition from the text of a file: front matter with name, description, tools and model, then the system prompt.
+ * This reader knows the plain forms of YAML only. The testbench uses it when it cannot use the reader of the pi package.
  * pi does not use a file with no name or no description: { problem } gives the reason.
  * tools: "a, b", "[a, b]" or a list on lines. A definition with no tools line gets the default tools of pi.
  * @param {string} text
@@ -80,17 +81,29 @@ export function parseAgent(text) {
 		const inline = /^\[(.*)\]$/.exec(value.replace(/\s+#.*$/, "").trim());
 		fields[pair[1]] = inline ? inline[1].split(",").map(scalar) : scalar(value);
 	}
-	const text1 = (key) => (typeof fields[key] === "string" ? fields[key] : "");
-	if (!text1("name")) return { problem: "no name" };
-	if (!text1("description")) return { problem: "no description" };
+	return agentOf(fields, parts.body);
+}
+
+/**
+ * An agent definition from a front matter that was read already, by the rules of pi's subagent example (agents.ts of pi 1.8.0):
+ * name and description must be text; tools is "a, b" or a list; model is text. Other values are ignored.
+ * @param {Record<string, unknown> | undefined} frontmatter
+ * @param {string} body the text after the front matter: the system prompt of the agent
+ * @returns {{ name: string, description: string, tools?: string[], model?: string, prompt: string } | { problem: string }}
+ */
+export function agentOf(frontmatter, body) {
+	const fields = frontmatter && typeof frontmatter === "object" ? frontmatter : {};
+	if (Object.keys(fields).length === 0) return { problem: "no front matter" };
+	if (typeof fields.name !== "string" || !fields.name) return { problem: "no name" };
+	if (typeof fields.description !== "string" || !fields.description) return { problem: "no description" };
 	const rawTools = Array.isArray(fields.tools) ? fields.tools : typeof fields.tools === "string" ? fields.tools.split(",") : [];
-	const tools = rawTools.map((t) => t.trim()).filter(Boolean);
+	const tools = rawTools.filter((t) => typeof t === "string").map((t) => t.trim()).filter(Boolean);
 	return {
-		name: text1("name"),
-		description: text1("description"),
+		name: fields.name,
+		description: fields.description,
 		...(tools.length > 0 ? { tools } : {}),
-		...(text1("model") ? { model: text1("model") } : {}),
-		prompt: parts.body,
+		...(typeof fields.model === "string" && fields.model ? { model: fields.model } : {}),
+		prompt: body,
 	};
 }
 
@@ -210,11 +223,16 @@ function callShape(args) {
 	return { mode: "single", agents: [String(args.agent)] };
 }
 
-/** Why one child process of a subagent call is not good. "" when it is good. */
+/**
+ * Why one subagent of a subagent call is not good. "" when it is good.
+ * pi's example gives each result a status. A result that did not start (an agent name that the example does not know) has the
+ * status "failed", no exit status, and a message.
+ */
 function childProblem(result) {
-	if (result.exitCode !== 0) return `exit ${result.exitCode}${errorLine(result.stderr) ? `: ${brief(errorLine(result.stderr))}` : ""}`;
+	if (typeof result.exitCode === "number" && result.exitCode !== 0) return `exit ${result.exitCode}${errorLine(result.stderr) ? `: ${brief(errorLine(result.stderr))}` : ""}`;
 	if (result.stopReason === "error") return `the model request failed: ${brief(result.errorMessage ?? "no error message")}`;
-	if (result.stopReason === "aborted") return "the run was stopped";
+	if (result.stopReason === "aborted" || result.status === "aborted") return "the run was stopped";
+	if (result.status === "failed") return brief(result.errorMessage ?? "") || "the subagent did not start";
 	return "";
 }
 
@@ -313,6 +331,7 @@ export function judgeAgentProbe({ agent, probe, main }) {
 	const fail = (detail) => ({ status: /** @type {"FAIL"} */ ("FAIL"), detail, otherModel: false });
 	if (probe.timedOut) return fail("pi did not start in the time limit");
 	if (probe.exit !== 0) return fail(`pi cannot start with the model "${agent.model}": ${brief(errorLine(probe.stderr)) || `exit ${probe.exit}`} ${LIST_MODELS}`);
+	// The warning of pi 1.8.0 for an id that the provider does not list: Warning: Model "x" not found for provider "y". Using custom model id.
 	if (/not found for provider/i.test(probe.stderr)) return fail(`pi does not know the model "${agent.model}": it sends this text to the endpoint as a model id. ${LIST_MODELS}`);
 	const apply = probe.apply;
 	if (!apply) return fail("the model-harness extension wrote no log line for this process. Make sure that the package is installed in this pi agent directory.");
@@ -378,7 +397,7 @@ const subagentModels = (applies) => [...new Set(applies.filter((a) => a.role ===
 function callProblem(call) {
 	if (!call.done) return "the subagent call did not end";
 	const bad = call.results.filter((r) => r.problem);
-	if (bad.length > 0) return call.results.length === 1 ? `the subagent process failed: ${bad[0].problem}` : `${bad.length} of ${many(call.results.length, "subagent process", "subagent processes")} failed: ${bad[0].problem}`;
+	if (bad.length > 0) return call.results.length === 1 ? `the subagent failed: ${bad[0].problem}` : `${bad.length} of ${many(call.results.length, "subagent")} failed: ${bad[0].problem}`;
 	if (call.isError || call.results.length === 0) return `the subagent tool gave an error: ${brief(call.text) || "no text"}`;
 	return "";
 }

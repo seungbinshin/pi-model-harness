@@ -34,7 +34,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nodeVersionOk } from "./doctor.mjs";
-import { applyOf, childArgs, collectRun, describeExtensionFiles, errorLine, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
+import { agentOf, applyOf, childArgs, collectRun, describeExtensionFiles, errorLine, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
 import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
 import { probePi, running, runPi } from "./lib/pi-run.mjs";
 import { stopTree } from "./lib/process-tree.mjs";
@@ -84,22 +84,51 @@ export function parseOptions(args) {
 }
 
 /**
- * The agent definitions of a directory, as pi's subagent example reads them: each .md file of the directory.
- * @returns {{ agents: { file: string, name: string, description: string, model?: string, tools?: string[], prompt: string }[], notes: string[] }}
- *   notes: files that pi does not use, and names that two files have.
+ * The front matter of files, read by the reader of the installed pi package in a process of its own (lib/pi-frontmatter.mjs).
+ * undefined when that reader cannot be used.
+ * @param {string | undefined} piMain the main file of the pi package
+ * @param {string[]} paths
+ * @returns {Map<string, { frontmatter?: Record<string, unknown>, body?: string, error?: string }> | undefined} by path
  */
-function readAgents(dir) {
+function readWithPi(piMain, paths) {
+	if (!piMain || paths.length === 0) return undefined;
+	const run = spawnSync(process.execPath, [join(root, "scripts", "lib", "pi-frontmatter.mjs"), piMain, ...paths], { encoding: "utf8", timeout: 60000, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PI_OFFLINE: "1" } });
+	if (run.status !== 0) return undefined;
+	try {
+		return new Map(JSON.parse(run.stdout).map((entry) => [entry.file, entry]));
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The agent definitions of a directory, as pi's subagent example reads them: each .md file of the directory.
+ * @param {string} dir
+ * @param {string | undefined} piMain the main file of the pi package: its reader reads the front matter
+ * @returns {{ agents: { file: string, name: string, description: string, model?: string, tools?: string[], prompt: string }[], notes: string[], broken: string[] }}
+ *   notes: files that pi does not use, and names that two files have.
+ *   broken: files whose front matter the reader of pi refuses. pi's subagent tool fails for every agent while there is one.
+ */
+function readAgents(dir, piMain) {
 	const agents = [];
 	const notes = [];
+	const broken = [];
 	let files = [];
 	try {
 		files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
 	} catch {
 		// No directory: no definition.
 	}
+	const byPi = readWithPi(piMain, files.map((file) => join(dir, file)));
+	if (!byPi && files.length > 0) notes.push("the files were read with the reader of the testbench: the YAML reader of the pi package was not found");
 	for (const file of files) {
-		const text = readOptional(join(dir, file));
-		const parsed = text === undefined ? { problem: "the file cannot be read" } : parseAgent(text);
+		const fromPi = byPi?.get(join(dir, file));
+		if (fromPi?.error !== undefined) {
+			broken.push(`${file}: ${fromPi.error.replace(/\s+/g, " ").trim().slice(0, 200)}`);
+			continue;
+		}
+		const text = fromPi ? undefined : readOptional(join(dir, file));
+		const parsed = fromPi ? agentOf(fromPi.frontmatter, fromPi.body ?? "") : text === undefined ? { problem: "the file cannot be read" } : parseAgent(text);
 		if ("problem" in parsed) {
 			notes.push(`not used by pi: ${file} (${parsed.problem})`);
 			continue;
@@ -111,7 +140,7 @@ function readAgents(dir) {
 		}
 		agents.push({ file, ...parsed });
 	}
-	return { agents, notes };
+	return { agents, notes, broken };
 }
 
 /** Runs the checks and prints one line for each. Gives the exit status. */
@@ -163,6 +192,7 @@ async function main(args) {
 		const warned = results.filter((r) => r.status === "warn").length;
 		console.log(failed.length > 0 ? `\n${count(failed.length, "check")} failed: ${failed.join(", ")}.` : `\nAll checks passed${warned > 0 ? ` (${count(warned, "warning")})` : ""}.`);
 		if (note) console.log(note);
+		if (failed.length > 0) console.log("What each line means, and what to do: docs/delegation.md");
 		console.log(hide(`Files of this run: ${work}`));
 		return failed.length > 0 ? 1 : 0;
 	};
@@ -222,8 +252,18 @@ async function main(args) {
 	else line("FAIL", "subagent tool", `the main session has no tool with the name subagent. Copy index.ts and agents.ts of pi's subagent example to ${extensionDir} (docs/subagents.md).`);
 
 	const agentsDir = join(agentDir, "agents");
-	const { agents, notes } = readAgents(agentsDir);
-	if (agents.length === 0) line("FAIL", "agents", `no agent definition in ${agentsDir}. Copy examples/agents/*.md to it, and write your model ids in the model lines.`, notes);
+	let piMain;
+	try {
+		const main = piPackage ? JSON.parse(readFileSync(join(piPackage.dir, "package.json"), "utf8")).main : undefined;
+		if (typeof main === "string") piMain = join(piPackage.dir, main);
+	} catch {
+		// The files are read with the reader of the testbench.
+	}
+	const { agents, notes, broken } = readAgents(agentsDir, piMain);
+	// pi's example reads every definition at each call of the tool. One file that its YAML reader refuses stops the call.
+	const toolReadsAgents = broken.length === 0;
+	if (!toolReadsAgents) line("FAIL", "agents", `pi cannot read the front matter of ${broken.map((b) => b.split(":")[0]).join(", ")} in ${agentsDir}. The subagent tool fails for every agent until the YAML is correct.`, [...broken, ...notes]);
+	else if (agents.length === 0) line("FAIL", "agents", `no agent definition in ${agentsDir}. Copy examples/agents/*.md to it, and write your model ids in the model lines.`, notes);
 	else line("ok", "agents", `${count(agents.length, "definition")} in ${agentsDir}: ${agents.map((a) => a.name).join(", ")}`, notes);
 
 	/** @type {Map<string, ReturnType<typeof judgeAgentProbe>>} */
@@ -286,6 +326,7 @@ async function main(args) {
 		const chosen = options.agent ? candidates.find((a) => a.name === options.agent) : (candidates.find((a) => usable(a.name)?.otherModel) ?? candidates[0]);
 		const expected = chosen ? usable(chosen.name) : undefined;
 		if (!hasTool) line("skip", "single", "the main session has no subagent tool");
+		else if (!toolReadsAgents) line("skip", "single", "the subagent tool cannot read the agent definitions");
 		else if (options.agent && !agents.some((a) => a.name === options.agent)) line("FAIL", "single", `--agent: no agent with the name ${options.agent}`);
 		else if (!chosen || !expected) line("skip", "single", options.agent ? `the agent ${options.agent} ${failedRuns.has(options.agent) ? "failed its run" : "cannot start"}` : "no agent can start and answer");
 		else {
@@ -302,6 +343,7 @@ async function main(args) {
 	if (options.stages.includes("parallel")) {
 		const expected = usable(WORKER);
 		if (!hasTool) line("skip", "parallel", "the main session has no subagent tool");
+		else if (!toolReadsAgents) line("skip", "parallel", "the subagent tool cannot read the agent definitions");
 		else if (!agents.some((a) => a.name === WORKER)) line("FAIL", "parallel", `no agent with the name ${WORKER}. Copy examples/agents/worker.md to ${agentsDir}, and write your model id in its model line.`);
 		else if (!expected || failedRuns.has(WORKER)) line("skip", "parallel", `the agent ${WORKER} ${expected ? "failed its run" : "cannot start"}`);
 		else {

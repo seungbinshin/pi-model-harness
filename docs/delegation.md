@@ -15,7 +15,7 @@ pi 1.8.0과 pi의 `subagent` 예제로 확인했다.
 | # | 조건 | 틀렸을 때 |
 |---|---|---|
 | 1 | pi의 `subagent` 예제 확장이 에이전트 폴더에 있다 | 메인 모델에 `subagent` 도구가 없다 |
-| 2 | 에이전트 정의가 `~/.pi/agent/agents`에 있다 | 도구가 `Unknown agent` 오류를 낸다 |
+| 2 | 에이전트 정의가 `~/.pi/agent/agents`에 있고, 모든 정의의 YAML이 올바르다 | 도구가 `Unknown agent` 오류를 낸다. YAML이 틀린 파일이 1개 있으면 도구가 모든 에이전트에서 실패한다 |
 | 3 | 정의의 `model` 줄이 pi가 아는 id이고, 메인 모델과 다른 모델이다 | 서브에이전트가 시작하지 못한다. 또는 엔드포인트가 요청을 거부한다. 또는 메인 모델과 같은 모델로 실행된다 |
 | 4 | 메인 모델에 위임을 요청한다 | 메인 모델이 직접 한다 |
 
@@ -56,6 +56,7 @@ pi --list-models internal
 - `model` 줄이 없는 에이전트는 메인 세션의 모델로 실행된다. 그 에이전트는 다른 모델을 쓰지 않는다.
 - pi 패키지의 샘플 에이전트(`examples/extensions/subagent/agents`)는 `model: claude-...`를 쓴다. 사내에서는 그 줄을 고쳐야 한다. 고치지 않으면 서브에이전트가 시작하지 못하고 메인 모델이 혼자 계속한다.
 - 같은 이름의 파일이 이미 있으면 덮어쓴다. 고친 정의가 있으면 먼저 다른 곳에 둔다.
+- 정의의 앞부분은 YAML이다. 값에 `: `(콜론과 공백)가 있으면 값을 따옴표로 감싼다. 예: `description: "Finds files: fast"`. pi의 예제는 도구를 호출할 때마다 폴더의 모든 정의를 읽는다. YAML이 틀린 파일이 1개 있으면 그 호출은 실패한다.
 
 ## 예제
 
@@ -132,7 +133,7 @@ node scripts/delegation.mjs             # 전체: 실제 모델로 위임을 실
 |---|---|
 | `main session` | pi가 시작된다. 설명에 메인 세션의 모델, 실제 모델 이름, 프로필이 나온다. 프로필이 없거나 시작할 때 설정 문제가 있으면 `warn`이다 |
 | `subagent tool` | 메인 세션에 `subagent` 도구가 있다. 설명에 복사한 파일이 설치된 pi의 예제와 같은지 나온다 |
-| `agents` | `<에이전트 폴더>/agents`에 정의가 있다. pi가 쓰지 않는 파일(이름이나 설명이 없는 파일)을 아래에 적는다 |
+| `agents` | `<에이전트 폴더>/agents`에 정의가 있고, pi가 모든 파일의 YAML을 읽는다. 파일은 설치된 pi 패키지의 YAML 리더로 읽는다. pi가 쓰지 않는 파일(이름이나 설명이 없는 파일)을 아래에 적는다 |
 | `agent <이름>` | pi가 그 정의의 `model` 줄로 시작된다. 설명에 pi가 고른 모델, 실제 모델 이름, 프로필, 도구가 나온다. `model` 줄이 없거나 프로필이 없으면 `warn`이다 |
 | `other models` | 에이전트 1개 이상이 메인 세션과 다른 모델로 실행된다. 실제 모델 이름으로 비교한다. 별칭이 달라도 같은 모델이면 같은 모델이다 |
 | `fanout prompt` | `<에이전트 폴더>/prompts/fanout.md`가 있다. 없으면 `warn`이고, `parallel` 단계는 패키지의 예제를 쓴다 |
@@ -207,7 +208,8 @@ Files of this run: /tmp/pi-delegation-Ab12Cd
 | `main session` | `FAIL`, `wrote no log line` | 이 에이전트 폴더에 패키지가 설치되어 있지 않다 | `pi list`로 확인하고 설치한다 |
 | `main session` | `warn`, `no profile matches this model` | 메인 모델에 맞는 프로필이 없다. 또는 pi의 기본 모델이 쓰려는 모델이 아니다 | 설명의 모델을 본다. 다른 모델이면 `--main <id>`를 준다 |
 | `subagent tool` | `FAIL` | `subagent` 확장이 에이전트 폴더에 없다. 또는 pi가 그 확장을 읽다가 오류를 냈다 | [준비](#준비)의 복사 명령을 실행한다. 파일이 있는데도 실패하면 pi를 시작해서 오류를 본다 |
-| `agents` | `FAIL` | 정의가 없다 | `examples/agents/*.md`를 복사한다 |
+| `agents` | `FAIL`, `no agent definition` | 정의가 없다 | `examples/agents/*.md`를 복사한다 |
+| `agents` | `FAIL`, `pi cannot read the front matter` | 정의 파일의 YAML이 틀렸다. 이 상태에서는 `subagent` 도구가 모든 에이전트에서 실패한다 | 아래 줄의 파일 이름과 위치를 보고 고친다. 값에 `: `가 있으면 따옴표로 감싼다 |
 | `agent <이름>` | `FAIL`, `pi does not know the model` | `model` 줄이 pi의 모델 목록에 없다. 예시 id를 그대로 둔 경우다 | `pi --list-models`의 id로 고친다 |
 | `agent <이름>` | `FAIL`, `pi cannot start with the model` | `model` 줄이 다른 제공자의 id다. pi 샘플 에이전트의 `claude-...`가 그렇다 | 위와 같다 |
 | `agent <이름>` | `warn`, `no model line` | 이 에이전트는 메인 모델로 실행된다 | 다른 모델을 쓰려면 `model` 줄을 더한다 |
@@ -215,7 +217,7 @@ Files of this run: /tmp/pi-delegation-Ab12Cd
 | `run <이름>` | `FAIL`, `the model request failed` | 엔드포인트가 그 모델의 요청을 거부했다 | 설명의 오류를 본다. 필드 이름이 있으면 `npm run probe`의 제안을 `config.json`에 합친다 |
 | `run <이름>` | `FAIL`, `no answer in N s` | 제한 시간 안에 답이 없다 | `--timeout-ms`를 늘린다 |
 | `single` | `FAIL`, `did not call the subagent tool` | 메인 모델이 도구를 호출하지 않았다 | 작업 폴더의 `single.jsonl`에서 메인 모델의 답을 본다. 도구 호출이 글로 왔으면 프로필의 `repair.toolCallAsText`를 켠다 |
-| `single` | `FAIL`, `the subagent process failed` | 에이전트 프로세스가 실패했다 | 설명의 원인을 본다. `--stages agents`로 그 에이전트만 확인한다 |
+| `single` | `FAIL`, `the subagent failed` | 에이전트 프로세스가 실패했다. 또는 pi의 예제가 그 에이전트 이름을 모른다(`Unknown agent`) | 설명의 원인을 본다. `--stages agents`로 에이전트를 확인한다 |
 | `parallel` | `FAIL`, `it did the work alone` | 메인 모델이 위임하지 않고 직접 했다 | `prompts/fanout.md`의 글을 고치고 `--stages parallel`로 다시 실행한다 |
 | `parallel` | `FAIL`, `not in parallel mode` | 메인 모델이 단일 호출이나 체인으로 위임했다 | 위와 같다 |
 | `parallel` | `FAIL`, `tests 2/3` | `worker`의 결과가 테스트를 통과하지 못했다 | 작업 폴더의 `project/`와 `parallel.jsonl`을 본다 |

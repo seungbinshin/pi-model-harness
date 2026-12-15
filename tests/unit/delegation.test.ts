@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	agentOf,
 	applyOf,
 	childArgs,
 	collectRun,
@@ -60,6 +61,24 @@ test("parseAgent: a file that pi does not use gives the reason", () => {
 	assert.deepEqual(parseAgent("---\ndescription: d\n---\n"), { problem: "no name" });
 	assert.deepEqual(parseAgent("---\nname: a\n---\n"), { problem: "no description" });
 	assert.deepEqual(parseAgent("---\nname: a\ndescription:\n---\n"), { problem: "no description" });
+});
+
+// --- agentOf ---
+test("agentOf: the fields of a front matter that pi read, by the rules of pi's subagent example", () => {
+	assert.deepEqual(agentOf({ name: "scout", description: "Finds files", tools: "read, grep ,ls", model: "internal/small-latest" }, "Find."), { name: "scout", description: "Finds files", tools: ["read", "grep", "ls"], model: "internal/small-latest", prompt: "Find." });
+	assert.deepEqual(agentOf({ name: "a", description: "d", tools: ["read", " bash ", 5, ""] }, ""), { name: "a", description: "d", tools: ["read", "bash"], prompt: "" });
+	// A tools value of another kind gives the default tools. A model that is not text is no model.
+	assert.deepEqual(agentOf({ name: "a", description: "d", tools: 5, model: 7 }, "x"), { name: "a", description: "d", prompt: "x" });
+	assert.deepEqual(agentOf({ name: "a", description: "d", tools: [] }, "x"), { name: "a", description: "d", prompt: "x" });
+});
+
+test("agentOf: pi does not use a definition with no name or no description", () => {
+	assert.deepEqual(agentOf({ description: "d" }, ""), { problem: "no name" });
+	assert.deepEqual(agentOf({ name: 5, description: "d" }, ""), { problem: "no name" });
+	assert.deepEqual(agentOf({ name: "a" }, ""), { problem: "no description" });
+	assert.deepEqual(agentOf({ name: "a", description: ["d"] }, ""), { problem: "no description" });
+	assert.deepEqual(agentOf({}, "Just text."), { problem: "no front matter" });
+	assert.deepEqual(agentOf(undefined, "x"), { problem: "no front matter" });
 });
 
 // --- probeArgs, childArgs ---
@@ -186,6 +205,30 @@ test("collectRun: the problem of a child result, and an error turn of the main m
 	assert.deepEqual(result.calls[0].results.map((r: { problem: string }) => r.problem), ["", "exit 1: Error: Model x is ambiguous", "the model request failed: 404 The model does not exist", "the run was stopped"]);
 	assert.equal(result.errorTurns, 1);
 	assert.equal(result.firstError, "400 bad request");
+});
+
+test("collectRun: a child that pi's example did not start has the message of the example as its problem", () => {
+	const run = collectRun();
+	run.add(line({ type: "tool_execution_start", toolCallId: "c1", toolName: "subagent", args: { agent: "nobody", task: "x" } }));
+	run.add(line({
+		type: "tool_execution_end", toolCallId: "c1", toolName: "subagent", isError: true, durationMs: 1,
+		result: { content: [{ type: "text", text: "Agent failed" }], details: { mode: "single", results: [
+			{ agent: "nobody", agentSource: "unknown", task: "x", status: "failed", exitCode: null, messages: [], stderr: "", usage: { turns: 0 }, errorMessage: 'Unknown agent: "nobody". Available agents: "scout".' },
+		] } },
+	}));
+	assert.equal(run.result().calls[0].results[0].problem, 'Unknown agent: "nobody". Available agents: "scout".');
+	// A status of the example with no message, and a stop by the user.
+	const problemOf = (result: Record<string, unknown>) => {
+		const one = collectRun();
+		one.add(line({ type: "tool_execution_start", toolCallId: "c", toolName: "subagent", args: { agent: "a", task: "x" } }));
+		one.add(line({ type: "tool_execution_end", toolCallId: "c", toolName: "subagent", isError: true, result: { content: [], details: { results: [result] } } }));
+		return one.result().calls[0].results[0].problem;
+	};
+	assert.equal(problemOf({ agent: "a", status: "failed", exitCode: null, stderr: "" }), "the subagent did not start");
+	assert.equal(problemOf({ agent: "a", status: "aborted", exitCode: null, stderr: "", errorMessage: "Subagent was aborted" }), "the run was stopped");
+	assert.equal(problemOf({ agent: "a", status: "completed", exitCode: 0, stderr: "", stopReason: "stop" }), "");
+	// The exit status and the error line of stderr say more than the message "Subagent exited with code 1".
+	assert.equal(problemOf({ agent: "a", status: "failed", exitCode: 1, stderr: "Error: no key\n", errorMessage: "Subagent exited with code 1" }), "exit 1: Error: no key");
 });
 
 // --- errorLine ---
@@ -357,9 +400,11 @@ test("judgeSingle: each way to fail has its own text", () => {
 	assert.match(single(mainRun([], "MH-abc123")).detail, /the main model did not call the subagent tool\. Its answer: "MH-abc123"/);
 	assert.match(single(mainRun([singleCall({ mode: "parallel", agents: ["scout", "scout"] })], "x")).detail, /not in single mode for the agent "scout" \(it sent: parallel scout,scout\)/);
 	assert.match(single(mainRun([singleCall({ agents: ["vision"] })], "x")).detail, /not in single mode for the agent "scout" \(it sent: single vision\)/);
-	assert.match(single(mainRun([singleCall({ isError: true, text: "Agent failed", results: [{ agent: "scout", exitCode: 1, stopReason: "stop", model: "m", turns: 0, problem: "exit 1: Error: no model" }] })], "x")).detail, /the subagent process failed: exit 1: Error: no model/);
-	// pi's example gives no result list for an agent name that it does not know.
-	assert.match(single(mainRun([singleCall({ isError: true, text: 'Unknown agent: "scout". Available agents: none.', results: [] })], "x")).detail, /the subagent tool gave an error: Unknown agent: "scout"\. Available agents: none\./);
+	assert.match(single(mainRun([singleCall({ isError: true, text: "Agent failed", results: [{ agent: "scout", exitCode: 1, stopReason: "stop", model: "m", turns: 0, problem: "exit 1: Error: no model" }] })], "x")).detail, /the subagent failed: exit 1: Error: no model/);
+	// An agent name that pi's example does not know: the example gives a result that did not start.
+	assert.match(single(mainRun([singleCall({ isError: true, text: "Agent failed", results: [{ agent: "scout", exitCode: null, stopReason: "", model: "", turns: 0, problem: 'Unknown agent: "scout". Available agents: none.' }] })], "x")).detail, /the subagent failed: Unknown agent: "scout"\. Available agents: none\./);
+	// An error of the tool with no result list.
+	assert.match(single(mainRun([singleCall({ isError: true, text: "Invalid parameters. Provide exactly one mode.", results: [] })], "x")).detail, /the subagent tool gave an error: Invalid parameters\. Provide exactly one mode\./);
 	assert.match(single(mainRun([singleCall({ text: "I am ready." })], "x")).detail, /the agent did not return the token: "I am ready\."/);
 	assert.match(single(mainRun([singleCall()], "MH-abc123"), [{ ...smallApply, model: "internal/big-latest" }]).detail, /no subagent process with the model internal\/small-latest \(it has: internal\/big-latest\)/);
 	assert.match(single(mainRun([singleCall()], "MH-abc123"), []).detail, /no subagent process with the model internal\/small-latest \(it has: none\)/);
@@ -393,7 +438,7 @@ test("judgeParallel: each way to fail has its own text", () => {
 	assert.match(parallel(mainRun([parallelCall(1)], "x")).detail, /but not in parallel mode with 2 or more tasks for the agent "worker" \(it sent: parallel worker\)/);
 	assert.match(parallel(mainRun([parallelCall(2, { agents: ["scout", "worker"] })], "x")).detail, /it sent: parallel scout,worker/);
 	const oneBad = parallelCall(3, { isError: true, results: [workerResult(), workerResult({ exitCode: 1, problem: "exit 1: boom" }), workerResult()] });
-	assert.match(parallel(mainRun([oneBad], "x")).detail, /1 of 3 subagent processes failed: exit 1: boom/);
+	assert.match(parallel(mainRun([oneBad], "x")).detail, /1 of 3 subagents failed: exit 1: boom/);
 	assert.match(parallel(mainRun([parallelCall(3, { isError: true, text: "Too many parallel tasks (9). Max is 8.", results: [] })], "x")).detail, /the subagent tool gave an error: Too many parallel tasks \(9\)\. Max is 8\./);
 	assert.match(parallel(mainRun([parallelCall()], "x"), [workerApply(11, 1000)]).detail, /the harness log has 1 subagent process with the model internal\/llm-latest; 2 or more are necessary/);
 	assert.match(parallel(mainRun([parallelCall()], "x"), undefined, [{ name: "slug", passed: true }, { name: "clamp", passed: false }, { name: "chunk", passed: false }]).detail, /tests 1\/3 \(failed: clamp, chunk\)/);

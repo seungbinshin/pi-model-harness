@@ -152,7 +152,7 @@ npm test
 기대 결과:
 
 ```
-# pass 188
+# pass 191
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
@@ -758,7 +758,7 @@ node eval/report.mjs eval/results --baseline default
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 188개 + 통합 검사 73개
+npm test                    # 단위 테스트 191개 + 통합 검사 73개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -825,14 +825,14 @@ npm run lint                # 구문 검사
 | P1, P2, P3 | 조사 스크립트: 보고서 내용(reasoning 전달 행과 마지막 절 `Checks to do by hand` 포함), 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 | P4, P5 | 조사 스크립트: assistant 메시지에 `reasoning_content`가 없으면 거부하고 tool 메시지에 이름을 요구하는 엔드포인트에서, 도구 결과 왕복의 형식을 찾고 `needs reasoning_content`를 보고하며 `requiresReasoningContentOnAssistantMessages`와 `requiresToolResultName`을 제안함. `reasoning_content`를 거부하는 엔드포인트에서 `rejects reasoning_content`와 그 모델의 Notes 줄 |
 | D1, D2, D3, D4 | 환경 점검: 올바른 설정에서 필수 항목이 모두 `ok`이고 API 키와 엔드포인트 주소를 출력하지 않음. 오류가 있는 `config.json`이면 종료 코드 1이고 필드 이름을 출력함. 오류 메시지 안의 주소(사용자 정보 포함)와 키를 가림. 프로필 경고는 `ok`와 경고 수, 쓰지 않는 프로필 파일은 `FAIL` |
-| M1, M2 | 위임 테스트벤치, 모델 요청이 없는 점검: 예제 에이전트와 프롬프트를 설치한 설정에서 모든 줄이 `ok`이고 모델 요청이 0개임. `subagent` 도구가 없는 경우, pi가 모르는 모델 id, 모든 에이전트가 메인 모델인 경우, 정의가 없는 경우, pi가 모르는 메인 모델은 각각 자기 줄이 `FAIL`. `model` 줄이 없는 에이전트, 프로필이 없는 메인 모델, 프롬프트 템플릿이 없는 경우는 `warn` |
+| M1, M2 | 위임 테스트벤치, 모델 요청이 없는 점검: 예제 에이전트와 프롬프트를 설치한 설정에서 모든 줄이 `ok`이고 모델 요청이 0개임. `subagent` 도구가 없는 경우, pi가 모르는 모델 id, 모든 에이전트가 메인 모델인 경우, 정의가 없는 경우, pi의 YAML 리더가 읽지 못하는 정의, pi가 모르는 메인 모델, 패키지가 설치되지 않은 경우는 각각 자기 줄이 `FAIL`. `model` 줄이 없는 에이전트, 프로필이 없는 메인 모델, 프롬프트 템플릿이 없는 경우는 `warn` |
 | M3 | 위임 테스트벤치 `agents` 단계: 에이전트마다 자기 모델의 `subagent` 프로세스로 답함. 엔드포인트가 거부한 모델은 그 줄만 `FAIL`. 실패한 에이전트는 뒤 단계가 쓰지 않음 |
 | M4 | 위임 테스트벤치 `single` 단계: 메인 모델이 `subagent` 도구만 가지고 에이전트를 호출하고, 에이전트가 자기 모델로 실행되고, 토큰이 돌아옴. 호출하지 않는 메인 모델, 없는 에이전트 이름, `subagent` 도구가 없는 경우는 통과하지 않음 |
 | M5 | 위임 테스트벤치 `parallel` 단계: `/fanout` 프롬프트로 과제 3개가 한 번의 병렬 호출로 `worker` 프로세스 3개에 가고 데모 프로젝트의 테스트가 통과함. 단일 호출, 틀린 코드, 테스트 파일을 고친 경우, 호출하지 않은 경우, `worker`가 없는 경우는 `FAIL`. 에이전트 폴더의 프롬프트 템플릿을 씀 |
 | M6 | 위임 테스트벤치: 옵션 없이 모든 단계가 실행되고 통과함. 사용법 오류는 종료 코드 2. 제한 시간을 넘은 실행은 `FAIL`. 엔드포인트 주소와 API 키를 출력하지 않음 |
 | M7 | 위임 테스트벤치: SIGINT를 받으면 실행 중인 pi 프로세스를 멈추고 종료 코드 130으로 끝남. Windows에서는 건너뜀 |
 
-`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 61개다.
+`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 63개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -843,9 +843,9 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 188개 통과 |
+| 단위 테스트 | 191개 통과 |
 | 통합 검사 | 73개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 72개 통과, `T6` 건너뜀 |
-| 변이 검사 | 61개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 변이 검사 | 63개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 | 벤치 팩 | 과제 29개 모두 풀이 없이 실패하고 기준 풀이로 만점 (`B1`, Python 3.13, Icarus Verilog 12). 블라인드 실행 1회: Claude Haiku 5.5가 29개 모두 통과 |
@@ -894,7 +894,7 @@ npm run lint                # 구문 검사
 | `npm run doctor`의 `endpoint` 줄에 `aborted due to timeout`이 있다 | 모델 목록 요청이 `discoveryTimeoutMs`(기본값 3000) 안에 끝나지 않는다. 확장도 시작할 때마다 이 시간만 기다리고 `aliases.json`으로 계속한다 | 엔드포인트 상태를 확인한다. 느린 것이 정상이면 `config.json`의 `discoveryTimeoutMs`를 늘린다 |
 | 프로필을 고쳤는데 그대로다 | 프로필은 확장을 로드할 때 읽는다 | pi를 다시 시작하거나 `/reload`를 실행한다 |
 | 서브에이전트가 `subagent` 도구를 쓰지 못한다 | 의도한 동작이다 | 위임은 한 단계만 한다 |
-| 메인 모델만 일한다. 다른 모델이 쓰이지 않는다 | 이 확장은 모델을 고르지 않는다. 위임의 조건 중 하나가 맞지 않는다: `subagent` 확장, 에이전트 정의, `model` 줄, 위임 요청 | `node scripts/delegation.mjs --static`을 실행하고 `FAIL` 줄을 위에서부터 고친다. 그다음 옵션 없이 실행한다. 설정이 정상이면 `/fanout`처럼 위임을 직접 요청한다 |
+| 메인 모델만 일한다. 다른 모델이 쓰이지 않는다 | 이 확장은 모델을 고르지 않는다. 위임의 조건 중 하나가 맞지 않는다: `subagent` 확장, 에이전트 정의(YAML 포함), `model` 줄, 위임 요청 | `node scripts/delegation.mjs --static`을 실행하고 `FAIL` 줄을 위에서부터 고친다. 그다음 옵션 없이 실행한다. 설정이 정상이면 `/fanout`처럼 위임을 직접 요청한다 |
 | 위임했는데 서브에이전트도 메인 모델로 실행된다 | 에이전트 정의에 `model` 줄이 없다 | `model` 줄에 다른 모델의 id를 쓴다. 테스트벤치의 `agent <이름>` 줄이 `warn`으로 알려준다 |
 | 턴 한도 때문에 긴 작업이 끊긴다 | `budget`이 작업에 비해 작다 | 사용자 프로필에서 `budget`을 키우거나 지운다 |
 
@@ -920,6 +920,7 @@ scripts/lint.mjs                      구문 검사
 scripts/lib/pi-command.mjs            pi 시작 방법: node와 pi 스크립트로 시작한다
 scripts/lib/pi-run.mjs                pi 실행: 모델 요청 없는 시작, JSON 기록을 읽는 실행
 scripts/lib/delegation.mjs            위임 테스트벤치의 판정: 에이전트 정의, pi 기록, 확장 로그
+scripts/lib/pi-frontmatter.mjs        에이전트 정의의 YAML을 pi 패키지의 리더로 읽는다
 scripts/lib/settings.mjs              설정 파일 읽기, 출력에서 가릴 글
 scripts/lib/process-tree.mjs          pi와 그 자식 프로세스를 멈춘다
 eval/run.mjs                          평가 실행기: 과제 묶음을 프로필 변형으로 실행하고 기록을 쓴다

@@ -75,6 +75,8 @@ const MUTATIONS = [
 	{ fail: ["M5"], what: "the stage parallel passes when a test of the project fails", file: "scripts/lib/delegation.mjs", find: "if (passed < tests.length) return fail(", put: "if (false) return fail(" },
 	{ fail: ["M6"], what: "the output of the testbench shows the endpoint address", file: "scripts/delegation.mjs", find: "const hide = (text) => hideSecrets(text, secrets);", put: "const hide = (text) => text;" },
 	{ fail: ["M6"], what: "a pi run of the testbench has no time limit", file: "scripts/lib/pi-run.mjs", find: "timedOut = true;\n\t\t\tstopTree(child);", put: "" },
+	{ fail: ["M2"], what: "the agent definitions are not read with the YAML reader of pi", file: "scripts/delegation.mjs", find: "const byPi = readWithPi(piMain, files.map((file) => join(dir, file)));", put: "const byPi = undefined;" },
+	{ fail: ["M2"], what: "a definition that pi cannot read does not fail the line agents", file: "scripts/delegation.mjs", find: "const toolReadsAgents = broken.length === 0;", put: "const toolReadsAgents = true;" },
 	{ fail: ["M7"], what: "SIGINT ends the testbench and leaves the pi process", file: "scripts/delegation.mjs", find: "for (const child of children) stopTree(child, () => --left === 0 && process.exit(status));", put: "process.exit(status);" },
 ];
 

@@ -1353,6 +1353,15 @@ test("M2", () => {
 	// f. The prompt template is not in the agent directory: a warning. The stage "parallel" uses the example of the package.
 	const noPrompt = delegation(["--static"], makeDelegationAgent("agent-delegation-no-prompt", { prompt: "" }));
 	const noPromptLine = benchLine(noPrompt.out, "fanout prompt");
+	// h. A definition whose front matter is not valid YAML: pi's subagent tool fails for every agent, so the line "agents" fails.
+	//    A definition that only a full YAML reader can read is an agent: the testbench reads the files with the reader of pi.
+	const badYaml = delegation(["--stages", "single"], makeDelegationAgent("agent-delegation-bad-yaml", {
+		agents: { "scout.md": exampleAgents["scout.md"], "odd.md": "---\nname: odd\ndescription: Finds files: fast\nmodel: internal/small-latest\n---\nDo the task.\n" },
+	}));
+	const badYamlLine = benchLine(badYaml.out, "agents");
+	const fullYaml = delegation(["--static"], makeDelegationAgent("agent-delegation-full-yaml", {
+		agents: { "scout.md": exampleAgents["scout.md"], "quoted.md": '---\n"name": quoted\n"description": >\n  Reads files\n  and reports\n"model": internal/vision-latest\n---\nDo the task.\n' },
+	}));
 	// g. The package is not installed in the agent directory: the extension writes no log line, and the other checks do not run.
 	const noPackageDir = makeDelegationAgent("agent-delegation-no-package");
 	writeFileSync(join(noPackageDir, "settings.json"), JSON.stringify({ packages: [] }));
@@ -1365,12 +1374,14 @@ test("M2", () => {
 		&& badMain.status === 1 && benchLine(badMain.out, "main session").startsWith("FAIL") && benchLine(badMain.out, "main session").includes("internal/nope-latest")
 		&& noProfile.status === 0 && noProfileLine.startsWith("warn") && noProfileLine.includes("internal/mystery-latest") && noProfileLine.includes("no profile matches this model") && noProfile.out.includes("All checks passed (1 warning).")
 		&& noPrompt.status === 0 && noPromptLine.startsWith("warn") && noPromptLine.includes("examples/prompts/fanout.md")
+		&& badYaml.status === 1 && badYamlLine.startsWith("FAIL") && badYamlLine.includes("odd.md") && badYaml.out.includes("every agent") && benchLine(badYaml.out, "single").startsWith("skip") && badYaml.out.includes("1 check failed: agents.")
+		&& fullYaml.status === 0 && benchLine(fullYaml.out, "agent quoted").startsWith("ok ") && benchLine(fullYaml.out, "agent quoted").includes("internal/vision-latest")
 		&& noPackage.status === 1 && benchLine(noPackage.out, "main session").startsWith("FAIL") && noPackage.out.includes("The other checks did not run.") && !benchLine(noPackage.out, "agents")
 		&& requests().length === 0;
 	check("M2", "delegation testbench, static part: no subagent tool, a model id that pi does not know, one model for every agent, no agents and a main model that pi does not know each fail their line; a main model with no profile is a warning",
 		pass,
 		`noTool: exit=${noTool.status} ${JSON.stringify(toolLine)}; badModels: exit=${badModels.status} ${JSON.stringify([vision, worker, plain, scout, others, longName])}; oneModel: exit=${oneModel.status} ${JSON.stringify([twin, oneModelLine])}; `
-			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; noPrompt: exit=${noPrompt.status} ${JSON.stringify(noPromptLine)}; noPackage: exit=${noPackage.status} ${JSON.stringify(benchLine(noPackage.out, "main session"))}; chatRequests=${requests().length}`);
+			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; noPrompt: exit=${noPrompt.status} ${JSON.stringify(noPromptLine)}; noPackage: exit=${noPackage.status} ${JSON.stringify(benchLine(noPackage.out, "main session"))}; badYaml: exit=${badYaml.status} ${JSON.stringify([badYamlLine, benchLine(badYaml.out, "single")])}; fullYaml: exit=${fullYaml.status} ${JSON.stringify(benchLine(fullYaml.out, "agent quoted"))}; chatRequests=${requests().length}`);
 });
 
 /** One run of the testbench while a flag file of the mock endpoint is there. */
