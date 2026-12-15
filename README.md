@@ -17,6 +17,7 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 문서:
 
 - [docs/subagents.md](docs/subagents.md): 서브에이전트. pi의 `subagent` 예제, 에이전트 정의, 역할 표시
+- [docs/delegation.md](docs/delegation.md): 여러 모델로 일하기. 위임 예제(`worker` 에이전트, `/fanout` 프롬프트, 데모 프로젝트)와 위임 테스트벤치
 - [docs/hexaharness.md](docs/hexaharness.md): HexaHarness 연결. 폐쇄망의 첫 실행, 모듈을 빼는 순서, 작업 한도
 - [docs/evaluation.md](docs/evaluation.md): 프로필 평가 절차
 - [docs/profile-decisions.md](docs/profile-decisions.md): 채택한 프로필 값의 기록
@@ -57,7 +58,11 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 | 설정 점검 | `config.json`, `aliases.json`, 프로필 파일, 프롬프트 파일의 오류를 시작할 때 찾아서 보여준다 |
 | 엔드포인트 조사 | 스크립트가 엔드포인트의 사실을 조사하고 `config.json` 값을 제안한다 |
 | 환경 점검 | `npm run doctor`가 사내 설정에 필요한 항목을 한 줄씩 점검한다: Node.js, pi, bash, 설정 파일, 프로필, 엔드포인트, Python |
+| 위임 점검 | `npm run delegation`이 여러 모델을 쓰는 위임 경로를 한 줄씩 점검한다: `subagent` 도구, 에이전트 정의와 그 모델, 실제 모델로 하는 단일 위임과 병렬 위임 |
 | 프로필 평가 | 과제 묶음을 프로필 변형별로 실행하고, 기준선과 비교해서 채택 여부를 판정한다 |
+
+모델은 사용자가 고른다. 이 확장은 모델을 고르지 않는다. 요청마다 모델을 자동으로 고르는 기능(라우팅)은 없다.
+작업 중에 여러 모델을 쓰는 방법은 위임이다: 메인 모델이 `subagent` 도구로 다른 모델의 에이전트에게 과제를 준다. 준비, 예제, 확인 방법은 [docs/delegation.md](docs/delegation.md)에 있다.
 
 ## 요구 사항
 
@@ -147,11 +152,11 @@ npm test
 기대 결과:
 
 ```
-# pass 96
+# pass 186
 # fail 0
 pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-59 passed, 0 failed, 1 skipped
+71 passed, 0 failed, 1 skipped
 ```
 
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
@@ -271,22 +276,33 @@ served models:
 
 모델 전환: pi 안에서 `/model`로 다른 모델을 고른다. `/harness`를 다시 실행한다. 프로필이 바뀌어야 한다.
 
-서브에이전트: pi에 들어 있는 `subagent` 예제 확장을 사용한다. pi 패키지에서 복사한다. 자세한 내용은 [docs/subagents.md](docs/subagents.md)에 있다.
+서브에이전트: pi에 들어 있는 `subagent` 예제 확장을 사용한다. pi 패키지에서 복사한다. 이 저장소의 에이전트 정의와 프롬프트 템플릿도 복사한다. 자세한 내용은 [docs/subagents.md](docs/subagents.md)와 [docs/delegation.md](docs/delegation.md)에 있다.
 
 ```bash
 PI_PKG="$(npm root -g)/@earendil-works/pi-coding-agent"
-mkdir -p ~/.pi/agent/extensions/subagent ~/.pi/agent/agents
+mkdir -p ~/.pi/agent/extensions/subagent ~/.pi/agent/agents ~/.pi/agent/prompts
 cp "$PI_PKG/examples/extensions/subagent/index.ts" "$PI_PKG/examples/extensions/subagent/agents.ts" ~/.pi/agent/extensions/subagent/
 cp examples/agents/*.md ~/.pi/agent/agents/
+cp examples/prompts/*.md ~/.pi/agent/prompts/
 ```
 
-`~/.pi/agent/agents/*.md`의 `model:` 줄을 사내 id로 고친다. 그다음 메인 모델에 위임을 요청한다.
+`~/.pi/agent/agents/*.md`의 `model:` 줄을 사내 id로 고친다. 그다음 위임 테스트벤치를 실행한다. 먼저 모델 요청 없이 설정을 확인하고, 그다음 실제 모델로 위임을 실행한다.
+
+```bash
+node scripts/delegation.mjs --static    # 모델 요청 없이: subagent 도구, 에이전트 정의, 모델 id
+node scripts/delegation.mjs             # 실제 모델로: 에이전트별 응답, 단일 위임, 병렬 위임
+```
+
+**기대 결과:** 모든 줄이 `ok`이고 마지막에 `All checks passed.`가 나온다. `FAIL` 줄의 설명이 원인과 조치를 말한다. 줄의 뜻은 [docs/delegation.md](docs/delegation.md#결과-읽기)에 있다.
+
+메인 모델은 요청을 받아야 위임한다. pi 안에서는 아래처럼 요청한다. `/fanout`은 독립된 과제들을 `worker` 에이전트들에게 동시에 맡기는 프롬프트 템플릿이다.
 
 ```
 vision 에이전트에게 docs/diagram.png 설명을 맡겨라.
+/fanout src/parser의 함수 3개에 단위 테스트를 추가해라
 ```
 
-로그에서 확인한다. 프로세스가 2개이고, 각 프로세스의 프로필이 자기 모델의 프로필이어야 한다.
+사용자의 로그에서도 확인할 수 있다. 프로세스가 2개 이상이고, 각 프로세스의 프로필이 자기 모델의 프로필이어야 한다.
 
 ```bash
 grep '"event":"apply"' ~/.pi/agent/model-harness/harness.log | tail -4
@@ -309,7 +325,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `60 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
+기대 결과: `72 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
 
 폐쇄망에서는 HexaHarness의 첫 실행에 Python 3.12 이상과 패키지 색인 미러가 필요하다. 실제 모델로만 할 수 있는 확인도 1개 있다: `change` 작업 1개를 `complete`까지 끝낸다. 자세한 내용은 [docs/hexaharness.md](docs/hexaharness.md)에 있다.
 
@@ -366,11 +382,16 @@ Copy-Item examples\aliases.example.json "$dir\aliases.json"
 pi --list-models internal
 pi --model internal/<서빙 id>
 
-# 7단계: 서브에이전트 예제
+# 7단계: 서브에이전트 예제, 에이전트 정의, 프롬프트 템플릿
 $piPkg = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.pi\agent\extensions\subagent", "$env:USERPROFILE\.pi\agent\agents" | Out-Null
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.pi\agent\extensions\subagent", "$env:USERPROFILE\.pi\agent\agents", "$env:USERPROFILE\.pi\agent\prompts" | Out-Null
 Copy-Item "$piPkg\examples\extensions\subagent\index.ts", "$piPkg\examples\extensions\subagent\agents.ts" "$env:USERPROFILE\.pi\agent\extensions\subagent\"
 Copy-Item examples\agents\*.md "$env:USERPROFILE\.pi\agent\agents\"
+Copy-Item examples\prompts\*.md "$env:USERPROFILE\.pi\agent\prompts\"
+
+# 7단계: 위임 테스트벤치 (model 줄을 사내 id로 고친 다음)
+node scripts\delegation.mjs --static
+node scripts\delegation.mjs
 
 # 로그 확인
 Select-String -Path "$dir\harness.log" -Pattern '"event":"apply"' | Select-Object -Last 4
@@ -386,6 +407,7 @@ Windows에서 알아둘 것:
 - 검사 `T3d`, `T4a`, `T4b`, `T4c`, `T4d`, `T4f`, `T4g`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
 - 검사 `E1`, `E2`, `E3`과 평가 실행기는 과제의 `.sh` 파일을 Git Bash로 실행한다. `.gitattributes`가 `.sh` 파일을 LF 줄 끝으로 받게 한다.
 - `T6`은 `HEXA_SKILL_DIR`을 줄 때만 실행된다. bash에 `python3` 명령이 없으면 주지 않는다.
+- 위임 테스트벤치(`scripts/delegation.mjs`)는 bash를 쓰지 않는다. `parallel` 단계에서 `worker`가 실행하는 확인 명령은 pi의 `bash` 도구를 쓴다.
 
 ## 동작 방식
 
@@ -644,6 +666,9 @@ pi의 `subagent` 예제 확장은 서브에이전트를 별도 pi 프로세스�
 
 설치, 에이전트 정의, 역할 표시, 지원하지 않는 패키지는 [docs/subagents.md](docs/subagents.md)에 있다.
 
+메인 모델은 요청을 받아야 위임한다. 이 확장은 위임을 스스로 시작하지 않고, 모델을 고르지도 않는다.
+구현용 `worker` 에이전트, 병렬 위임 프롬프트(`/fanout`), 그리고 사내에서 위임을 확인하는 테스트벤치(`npm run delegation`)는 [docs/delegation.md](docs/delegation.md)에 있다.
+
 ## HexaHarness 연결
 
 [HexaHarness](https://github.com/seungbinshin/hexaharness)는 작업 절차를 관리하는 스킬이다. 1.1.0부터 환경 변수 `HEXAHARNESS_PROFILE`로 절차의 양을 정한다.
@@ -733,7 +758,7 @@ node eval/report.mjs eval/results --baseline default
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 142개 + 통합 검사 66개
+npm test                    # 단위 테스트 186개 + 통합 검사 72개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -800,8 +825,13 @@ npm run lint                # 구문 검사
 | P1, P2, P3 | 조사 스크립트: 보고서 내용(reasoning 전달 행과 마지막 절 `Checks to do by hand` 포함), 거부된 필드에서 나온 제안 값, 응답 없는 엔드포인트 |
 | P4, P5 | 조사 스크립트: assistant 메시지에 `reasoning_content`가 없으면 거부하고 tool 메시지에 이름을 요구하는 엔드포인트에서, 도구 결과 왕복의 형식을 찾고 `needs reasoning_content`를 보고하며 `requiresReasoningContentOnAssistantMessages`와 `requiresToolResultName`을 제안함. `reasoning_content`를 거부하는 엔드포인트에서 `rejects reasoning_content`와 그 모델의 Notes 줄 |
 | D1, D2, D3, D4 | 환경 점검: 올바른 설정에서 필수 항목이 모두 `ok`이고 API 키와 엔드포인트 주소를 출력하지 않음. 오류가 있는 `config.json`이면 종료 코드 1이고 필드 이름을 출력함. 오류 메시지 안의 주소(사용자 정보 포함)와 키를 가림. 프로필 경고는 `ok`와 경고 수, 쓰지 않는 프로필 파일은 `FAIL` |
+| M1, M2 | 위임 테스트벤치, 모델 요청이 없는 점검: 예제 에이전트와 프롬프트를 설치한 설정에서 모든 줄이 `ok`이고 모델 요청이 0개임. `subagent` 도구가 없는 경우, pi가 모르는 모델 id, 모든 에이전트가 메인 모델인 경우, 정의가 없는 경우, pi가 모르는 메인 모델은 각각 자기 줄이 `FAIL`. `model` 줄이 없는 에이전트, 프로필이 없는 메인 모델, 프롬프트 템플릿이 없는 경우는 `warn` |
+| M3 | 위임 테스트벤치 `agents` 단계: 에이전트마다 자기 모델의 `subagent` 프로세스로 답함. 엔드포인트가 거부한 모델은 그 줄만 `FAIL`. 실패한 에이전트는 뒤 단계가 쓰지 않음 |
+| M4 | 위임 테스트벤치 `single` 단계: 메인 모델이 `subagent` 도구만 가지고 에이전트를 호출하고, 에이전트가 자기 모델로 실행되고, 토큰이 돌아옴. 호출하지 않는 메인 모델, 없는 에이전트 이름, `subagent` 도구가 없는 경우는 통과하지 않음 |
+| M5 | 위임 테스트벤치 `parallel` 단계: `/fanout` 프롬프트로 과제 3개가 한 번의 병렬 호출로 `worker` 프로세스 3개에 가고 데모 프로젝트의 테스트가 통과함. 단일 호출, 틀린 코드, 테스트 파일을 고친 경우, 호출하지 않은 경우, `worker`가 없는 경우는 `FAIL`. 에이전트 폴더의 프롬프트 템플릿을 씀 |
+| M6 | 위임 테스트벤치: 옵션 없이 모든 단계가 실행되고 통과함. 사용법 오류는 종료 코드 2. 제한 시간을 넘은 실행은 `FAIL`. 엔드포인트 주소와 API 키를 출력하지 않음 |
 
-`tests/mutation.mjs`는 확장에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 46개다.
+`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 60개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
@@ -812,17 +842,19 @@ npm run lint                # 구문 검사
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 142개 통과 |
-| 통합 검사 | 66개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 65개 통과, `T6` 건너뜀 |
-| 변이 검사 | 46개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 단위 테스트 | 186개 통과 |
+| 통합 검사 | 72개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 71개 통과, `T6` 건너뜀 |
+| 변이 검사 | 60개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
 | 벤치 팩 | 과제 29개 모두 풀이 없이 실패하고 기준 풀이로 만점 (`B1`, Python 3.13, Icarus Verilog 12). 블라인드 실행 1회: Claude Haiku 5.5가 29개 모두 통과 |
 | 디자인 과제와 비교 페이지 | 기준 페이지 5개와 `eval/compare.mjs`의 페이지를 Chrome에서 확인 |
+| 위임 예제와 테스트벤치 | 예제 에이전트 3개와 `/fanout` 프롬프트를 설치한 설정에서 테스트벤치의 모든 단계가 통과 (`M1`~`M6`). 모의 엔드포인트가 메인 모델, 에이전트, `worker`의 답을 냄. 데모 프로젝트는 풀이 없이 실패하고 기준 풀이로 통과 |
 
 검증하지 않은 것:
 
 - **실제 모델.** 모든 검사는 모의 엔드포인트의 정해진 응답을 쓴다. 프로필 값이 실제 모델의 성능을 올리는지는 측정하지 않았다. 평가 실행기와 벤치 팩은 있지만 pi와 사내 모델로 측정한 기록은 없다.
+- 실제 모델의 위임 동작. `/fanout` 프롬프트와 `worker` 정의의 글이 사내 모델에서 의도대로 동작하는지는 위임 테스트벤치의 `single`과 `parallel` 단계가 사내에서 확인한다.
 - 실제 사내 엔드포인트의 응답 형식. 조사 스크립트가 이 차이를 찾는다.
 - macOS와 Windows에서의 실행. Windows용 동작(pi를 셸 없이 시작, pi 패키지 탐색, 설정 파일의 BOM과 UTF-16)은 Linux에서 단위 테스트와 `T20`으로 확인했다.
 - pi의 `openai-responses` API. 검사는 `openai-completions`만 쓴다.
@@ -835,6 +867,7 @@ npm run lint                # 구문 검사
 - 응답 복구는 정규식으로 판단한다. `<tool_call>`, `<function=`, `<invoke `, `"arguments": {`가 글에 있으면 도구 호출로 본다. 코드를 설명하는 글에서 잘못 판단할 수 있다. 그래서 횟수 한도가 있고 기본값은 0이다.
 - 턴 예산은 실행 1회(사용자 입력 1개) 안의 턴 수를 센다. 토큰이나 시간을 세지 않는다.
 - 세션 중의 별칭 변경은 엔드포인트가 응답의 `model`에 실제 모델 이름을 줄 때만 찾는다. 주지 않으면 다음 확장 로드 때 모델 목록에서 찾는다. 그것도 없으면 `aliases.json`을 손으로 고친다.
+- 모델을 자동으로 고르지 않는다. 요청마다 모델을 고르는 라우팅이 없고, 메인 모델에게 위임을 지시하는 글도 프로필에 없다. 다른 모델은 사용자가 모델을 바꾸거나 메인 모델에 위임을 요청할 때만 일한다([docs/delegation.md](docs/delegation.md)).
 - 서브에이전트 지원은 pi의 `subagent` 예제(별도 프로세스) 기준이다. 한 프로세스 안에서 서브에이전트를 실행하는 확장은 대상이 아니다.
 - `parallel_execute`는 호출 8개까지 받는다. 중첩할 수 없다.
 - 모델 목록은 확장을 로드할 때마다 요청한다. 엔드포인트가 응답하지 않으면 `/new`가 `discoveryTimeoutMs`만큼 늦어진다.
@@ -860,6 +893,8 @@ npm run lint                # 구문 검사
 | `npm run doctor`의 `endpoint` 줄에 `aborted due to timeout`이 있다 | 모델 목록 요청이 `discoveryTimeoutMs`(기본값 3000) 안에 끝나지 않는다. 확장도 시작할 때마다 이 시간만 기다리고 `aliases.json`으로 계속한다 | 엔드포인트 상태를 확인한다. 느린 것이 정상이면 `config.json`의 `discoveryTimeoutMs`를 늘린다 |
 | 프로필을 고쳤는데 그대로다 | 프로필은 확장을 로드할 때 읽는다 | pi를 다시 시작하거나 `/reload`를 실행한다 |
 | 서브에이전트가 `subagent` 도구를 쓰지 못한다 | 의도한 동작이다 | 위임은 한 단계만 한다 |
+| 메인 모델만 일한다. 다른 모델이 쓰이지 않는다 | 이 확장은 모델을 고르지 않는다. 위임의 조건 중 하나가 맞지 않는다: `subagent` 확장, 에이전트 정의, `model` 줄, 위임 요청 | `node scripts/delegation.mjs --static`을 실행하고 `FAIL` 줄을 위에서부터 고친다. 그다음 옵션 없이 실행한다. 설정이 정상이면 `/fanout`처럼 위임을 직접 요청한다 |
+| 위임했는데 서브에이전트도 메인 모델로 실행된다 | 에이전트 정의에 `model` 줄이 없다 | `model` 줄에 다른 모델의 id를 쓴다. 테스트벤치의 `agent <이름>` 줄이 `warn`으로 알려준다 |
 | 턴 한도 때문에 긴 작업이 끊긴다 | `budget`이 작업에 비해 작다 | 사용자 프로필에서 `budget`을 키우거나 지운다 |
 
 ## 저장소 구조
@@ -873,11 +908,19 @@ extensions/model-harness/apply.ts     pi 없이 동작하는 함수: 프로세�
 extensions/model-harness/parallel.ts  parallel_execute 도구
 profiles/*.json                       번들 프로필
 profiles/prompts/*.md                 번들 프로필의 프롬프트
-examples/                             config.json, aliases.json, 에이전트 정의의 예
+examples/                             config.json, aliases.json의 예
+examples/agents/                      에이전트 정의의 예: scout, vision, worker
+examples/prompts/fanout.md            프롬프트 템플릿의 예: 독립된 과제를 worker 에이전트들에게 동시에 맡긴다
+examples/delegation/                  위임 데모 프로젝트(과제 3개)와 기준 풀이
 scripts/probe-endpoint.mjs            엔드포인트 조사
 scripts/doctor.mjs                    환경 점검 (npm run doctor)
+scripts/delegation.mjs                위임 테스트벤치 (npm run delegation)
 scripts/lint.mjs                      구문 검사
 scripts/lib/pi-command.mjs            pi 시작 방법: node와 pi 스크립트로 시작한다
+scripts/lib/pi-run.mjs                pi 실행: 모델 요청 없는 시작, JSON 기록을 읽는 실행
+scripts/lib/delegation.mjs            위임 테스트벤치의 판정: 에이전트 정의, pi 기록, 확장 로그
+scripts/lib/settings.mjs              설정 파일 읽기, 출력에서 가릴 글
+scripts/lib/process-tree.mjs          pi와 그 자식 프로세스를 멈춘다
 eval/run.mjs                          평가 실행기: 과제 묶음을 프로필 변형으로 실행하고 기록을 쓴다
 eval/report.mjs                       평가 보고서: 표와 채택 판정
 eval/validate.mjs                     과제 묶음 검증: 모델 없이 풀이 전과 기준 풀이를 실행한다
@@ -889,6 +932,7 @@ docs/evaluation.md                    평가 도구의 옵션과 기록
 docs/benchmark.md                     사내 벤치마크 절차
 docs/profile-decisions.md             채택한 프로필 값의 기록
 docs/subagents.md                     서브에이전트
+docs/delegation.md                    여러 모델로 일하기: 위임 예제와 테스트벤치
 docs/hexaharness.md                   HexaHarness 연결
 CHANGELOG.md                          변경 기록
 tests/unit/                           단위 테스트

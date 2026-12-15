@@ -70,6 +70,16 @@ test("fanoutPrompt: the front matter is removed and the goal replaces $@ and $AR
 	assert.equal(fanoutPrompt("Goal: $@\n", "x $& y"), "Goal: x $& y\n");
 });
 
+test("fanoutPrompt: the other argument forms of a pi prompt template give what pi gives for /fanout <goal>", () => {
+	const goal = "Do the three tasks.";
+	assert.equal(fanoutPrompt("A: ${@:-nothing}\nB: ${ARGUMENTS:-nothing}\n", goal), "A: Do the three tasks.\nB: Do the three tasks.\n");
+	assert.equal(fanoutPrompt("First: $1. Second: $2. Sixth: [$6]\n", goal), "First: Do. Second: the. Sixth: []\n");
+	assert.equal(fanoutPrompt("${1:-x} ${9:-none}\n", goal), "Do none\n");
+	assert.equal(fanoutPrompt("Rest: ${@:2}\nTwo: ${@:2:2}\n", goal), "Rest: the three tasks.\nTwo: the three\n");
+	// The goal is not read again as a template.
+	assert.equal(fanoutPrompt("Goal: $@\n", "pay $1 now"), "Goal: pay $1 now\n");
+});
+
 test("fanoutPrompt: a template with no place for the goal gets the goal at its end", () => {
 	assert.equal(fanoutPrompt("---\ndescription: d\n---\nUse worker agents.\n", "Do the tasks."), "Use worker agents.\n\nDo the tasks.\n");
 	assert.equal(fanoutPrompt("Use worker agents.", "Do the tasks."), "Use worker agents.\n\nDo the tasks.\n");

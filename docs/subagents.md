@@ -3,6 +3,8 @@
 이 확장은 pi에 들어 있는 `subagent` 예제 확장과 함께 동작한다. 이 문서는 예제의 동작 방식, 설치, 에이전트 정의, 그리고 이 확장이 서브에이전트에서 하는 일을 설명한다.
 pi 1.8.0의 예제로 확인했다.
 
+메인 모델은 요청을 받아야 위임한다. 구현용 `worker` 에이전트, 병렬 위임 프롬프트(`/fanout`), 그리고 사내에서 위임을 확인하는 테스트벤치는 [delegation.md](delegation.md)에 있다.
+
 ## 예제의 동작 방식
 
 pi 패키지의 `examples/extensions/subagent`는 `subagent` 도구를 등록한다. 모델이 이 도구를 호출하면 예제는 pi 프로세스를 새로 시작한다.
@@ -38,7 +40,7 @@ Copy-Item "$piPkg\examples\extensions\subagent\index.ts", "$piPkg\examples\exten
 Copy-Item examples\agents\*.md "$env:USERPROFILE\.pi\agent\agents\"
 ```
 
-복사한 파일은 pi를 갱신해도 그대로다. pi를 갱신한 다음 다시 복사한다.
+복사한 파일은 pi를 갱신해도 그대로다. pi를 갱신한 다음 다시 복사한다. 위임 테스트벤치의 `subagent tool` 줄이 복사한 파일과 설치된 pi의 예제가 같은지 알려준다.
 
 ## 에이전트 정의
 
@@ -57,7 +59,9 @@ Describe the image that the task names. Return text only.
 
 - `model`에는 `<provider>/<서빙 id>`를 쓴다. 서빙 id는 별칭이다. 실제 모델 이름을 쓰지 않는다.
 - 별칭의 대상이 바뀌어도 정의를 고치지 않는다. 자식 프로세스의 확장이 시작할 때 별칭을 해석하고 새 대상의 프로필을 적용한다.
-- `examples/agents/`의 `model` 값은 예시다. 사내 id로 바꾼다.
+- `examples/agents/`의 `model` 값은 예시다. 사내 id로 바꾼다. id는 `pi --list-models`로 본다.
+- pi의 모델 목록에 없는 글을 `model`에 쓰면 pi는 stderr에 경고 1줄만 내고 그 글을 모델 id로 엔드포인트에 보낸다. 그 프로세스의 프로필은 `_default`다.
+- `model`이 없는 에이전트는 메인 세션의 모델로 실행된다. 위임해도 같은 모델이 일한다.
 - `tools`가 없으면 자식 프로세스는 pi의 기본 도구로 시작한다. 프로필의 `tools.enable`과 `tools.disable`이 그 위에 적용된다.
 
 ## 역할 표시 `MODEL_HARNESS_DEPTH`
@@ -97,6 +101,13 @@ grep '"event":"apply"' ~/.pi/agent/model-harness/harness.log | tail -4
 ```
 
 검사 `T2`, `T8`, `T6`이 모의 엔드포인트와 pi의 예제로 이 동작을 확인한다.
+
+사내 설정은 위임 테스트벤치로 확인한다. 테스트벤치는 자기 로그 파일을 쓰고, 사용자의 `harness.log`를 읽지 않는다. 설명은 [delegation.md](delegation.md#테스트벤치)에 있다.
+
+```bash
+node scripts/delegation.mjs --static    # 모델 요청 없이
+node scripts/delegation.mjs             # 실제 모델로
+```
 
 ## 지원하지 않는 것
 

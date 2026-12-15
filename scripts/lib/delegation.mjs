@@ -121,18 +121,32 @@ export function childArgs(agent, { task, promptFile, mainModel }) {
 	];
 }
 
+const TEMPLATE_ARGUMENT = /\$\{(\d+|ARGUMENTS|@):-([^}]*)\}|\$\{@:(\d+)(?::(\d+))?\}|\$(ARGUMENTS|@|\d+)/g;
+
 /**
- * The prompt that a pi prompt template gives for one goal: the front matter is removed, and the goal replaces $@ and $ARGUMENTS.
- * A template with no place for the goal gets the goal at its end.
+ * The prompt that pi makes from a prompt template for the command "/<name> <goal>": the front matter is removed, and the
+ * words of the goal fill the arguments by the rules of pi 1.8.0 ($@, $ARGUMENTS, $1, ${@:-default}, ${1:-default}, ${@:N}, ${@:N:L}).
+ * A template with no argument gets the goal at its end: pi does not send the goal for such a template, and the testbench must.
  * @param {string} template the text of a prompt template, for example examples/prompts/fanout.md
- * @param {string} goal
+ * @param {string} goal a text with no quote characters
  * @returns {string}
  */
 export function fanoutPrompt(template, goal) {
 	const parts = splitFrontMatter(template);
 	const body = parts?.body ?? String(template).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-	if (!/\$@|\$ARGUMENTS/.test(body)) return `${body.trimEnd()}\n\n${goal}\n`;
-	return body.replace(/\$@|\$ARGUMENTS/g, () => goal);
+	const args = goal.trim().split(/\s+/).filter(Boolean);
+	const all = args.join(" ");
+	let filled = false;
+	const prompt = body.replace(TEMPLATE_ARGUMENT, (_match, defaultTarget, defaultValue, sliceStart, sliceLength, simple) => {
+		filled = true;
+		if (defaultTarget) return (defaultTarget === "@" || defaultTarget === "ARGUMENTS" ? all : args[Number(defaultTarget) - 1]) || defaultValue;
+		if (sliceStart) {
+			const start = Math.max(Number(sliceStart) - 1, 0);
+			return (sliceLength ? args.slice(start, start + Number(sliceLength)) : args.slice(start)).join(" ");
+		}
+		return simple === "ARGUMENTS" || simple === "@" ? all : (args[Number(simple) - 1] ?? "");
+	});
+	return filled ? prompt : `${body.trimEnd()}\n\n${goal}\n`;
 }
 
 // --- The model-harness log ---
