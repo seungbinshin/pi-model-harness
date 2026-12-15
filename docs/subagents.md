@@ -63,6 +63,7 @@ Describe the image that the task names. Return text only.
 - pi의 모델 목록에 없는 글을 `model`에 쓰면 pi는 stderr에 경고 1줄만 내고 그 글을 모델 id로 엔드포인트에 보낸다. 그 프로세스의 프로필은 `_default`다.
 - `model`이 없는 에이전트는 메인 세션의 모델로 실행된다. 위임해도 같은 모델이 일한다.
 - `tools`가 없으면 자식 프로세스는 pi의 기본 도구로 시작한다. 프로필의 `tools.enable`과 `tools.disable`이 그 위에 적용된다.
+- 예제는 도구를 호출할 때마다 폴더의 모든 정의를 읽는다. YAML이 틀린 파일이 1개 있으면 그 호출은 모든 에이전트에서 실패한다. 값에 `: `가 있으면 값을 따옴표로 감싼다.
 
 ## 역할 표시 `MODEL_HARNESS_DEPTH`
 

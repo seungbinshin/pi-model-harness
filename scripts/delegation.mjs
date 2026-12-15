@@ -17,7 +17,7 @@
 // Checks with no model request (always):
 //   main session    pi starts; the model, the underlying model and the profile of the main session
 //   subagent tool   the main session has the tool "subagent"
-//   agents          the definitions in <agent dir>/agents
+//   agents          the definitions in <agent dir>/agents, read with the YAML reader of the pi package as pi's example reads them
 //   agent <name>    pi can start with the model line of the agent; its model, profile and tools
 //   other models    one agent or more runs on a model that is not the model of the main session
 //   fanout prompt   the prompt template of the stage "parallel": <agent dir>/prompts/fanout.md, or the example of this package
