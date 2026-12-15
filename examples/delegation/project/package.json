@@ -1,0 +1,10 @@
+{
+  "name": "delegation-demo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Three small tasks that do not depend on each other. The delegation testbench gives them to worker agents.",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  }
+}
