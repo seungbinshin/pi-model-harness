@@ -1,0 +1,271 @@
+#!/usr/bin/env node
+// Delegation testbench for pi-model-harness: one line for each check of the multi-model setup.
+// This package does not select a model by itself. Another model works only when the main model gives a task to an agent
+// with the tool "subagent" (pi's bundled example). The testbench checks that path with the models of your endpoint.
+// Each line has the result (ok, warn, FAIL or skip), the name and one detail. The exit status is 1 when a line has FAIL.
+// The output does not show the API key, header values or the endpoint address.
+//
+// Usage: node scripts/delegation.mjs [options]        (or: npm run delegation -- [options])
+//   --agent-dir <dir>   pi agent directory (default: PI_CODING_AGENT_DIR, else ~/.pi/agent)
+//   --main <model>      the model of the main session, as for "pi --model" (default: the default model of pi)
+//   --static            only the checks that send no model request
+//   --stages <list>     the stages that send model requests: agents,single,parallel (default: all)
+//   --agent <name>      the agent of the stage "single" (default: the first agent on another model)
+//   --timeout-ms <n>    the time limit of one pi run in a stage (default: 600000)
+//   --work-dir <dir>    the directory for the files of the run: it must be empty or not there (default: a new temporary directory)
+//
+// Checks with no model request (always):
+//   main session    pi starts; the model, the underlying model and the profile of the main session
+//   subagent tool   the main session has the tool "subagent"
+//   agents          the definitions in <agent dir>/agents
+//   agent <name>    pi can start with the model line of the agent; its model, profile and tools
+//   other models    one agent or more runs on a model that is not the model of the main session
+// Stages with model requests:
+//   agents          "run <name>": each agent answers one request as a subagent process
+//   single          the main model calls one agent; the agent runs on its own model and returns a token
+//   parallel        the main model gets the prompt of examples/prompts/fanout.md for a copy of examples/delegation/project,
+//                   gives the three tasks to "worker" agents in one parallel call, and the tests of the project pass
+// The files of the run stay in the work directory: the JSON records of each pi run, the log, and the project copy.
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve as resolvePath } from "node:path";
+import { fileURLToPath } from "node:url";
+import { nodeVersionOk } from "./doctor.mjs";
+import { childArgs, collectRun, describeExtensionFiles, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
+import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
+import { probePi, running, runPi } from "./lib/pi-run.mjs";
+import { stopTree } from "./lib/process-tree.mjs";
+import { expandHome, hideSecrets, readSettings, secretsOf } from "./lib/settings.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const STAGES = ["agents", "single", "parallel"];
+const PROBE_TIMEOUT_MS = 60000;
+const READY = "READY";
+const GOAL = "Do the three tasks in TASKS.md.";
+const WORKER = "worker";
+
+const usage = () => readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).filter((l) => l.startsWith("//")).map((l) => l.slice(3)).join("\n");
+const firstLine = (text) => String(text ?? "").trim().split(/\r?\n/)[0] ?? "";
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const readOptional = (path) => {
+	try {
+		return readFileSync(path, "utf8");
+	} catch {
+		return undefined;
+	}
+};
+
+/** The options of the command line. Throws an Error for an unknown option, a missing value or a value that is not permitted. */
+export function parseOptions(args) {
+	const options = { agentDir: undefined, main: undefined, static: false, stages: [...STAGES], agent: undefined, timeoutMs: 600000, workDir: undefined, help: false };
+	const values = { "--agent-dir": "agentDir", "--main": "main", "--agent": "agent", "--work-dir": "workDir" };
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--static") options.static = true;
+		else if (arg === "--help" || arg === "-h") options.help = true;
+		else if (arg in values || arg === "--stages" || arg === "--timeout-ms") {
+			const value = args[++i];
+			if (!value) throw new Error(`${arg} needs a value.`);
+			if (arg === "--stages") {
+				const stages = value.split(",").map((s) => s.trim()).filter(Boolean);
+				const unknown = stages.filter((s) => !STAGES.includes(s));
+				if (unknown.length > 0 || stages.length === 0) throw new Error(`--stages: ${unknown.length > 0 ? `unknown stage ${unknown.join(", ")}` : "no stage"}. The stages are ${STAGES.join(", ")}.`);
+				options.stages = STAGES.filter((s) => stages.includes(s));
+			} else if (arg === "--timeout-ms") {
+				if (!/^\d+$/.test(value) || Number(value) < 1) throw new Error("--timeout-ms needs a number of milliseconds, 1 or more.");
+				options.timeoutMs = Number(value);
+			} else options[values[arg]] = value;
+		} else throw new Error(`Unknown option: ${arg}`);
+	}
+	if (options.static && args.includes("--stages")) throw new Error("--static and --stages cannot be used together.");
+	return options;
+}
+
+/**
+ * The agent definitions of a directory, as pi's subagent example reads them: each .md file of the directory.
+ * @returns {{ agents: { file: string, name: string, description: string, model?: string, tools?: string[], prompt: string }[], notes: string[] }}
+ *   notes: files that pi does not use, and names that two files have.
+ */
+function readAgents(dir) {
+	const agents = [];
+	const notes = [];
+	let files = [];
+	try {
+		files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+	} catch {
+		// No directory: no definition.
+	}
+	for (const file of files) {
+		const text = readOptional(join(dir, file));
+		const parsed = text === undefined ? { problem: "the file cannot be read" } : parseAgent(text);
+		if ("problem" in parsed) {
+			notes.push(`not used by pi: ${file} (${parsed.problem})`);
+			continue;
+		}
+		const earlier = agents.findIndex((a) => a.name === parsed.name);
+		if (earlier >= 0) {
+			notes.push(`two files have the name ${parsed.name} (${agents[earlier].file}, ${file}): pi uses one of them`);
+			agents.splice(earlier, 1);
+		}
+		agents.push({ file, ...parsed });
+	}
+	return { agents, notes };
+}
+
+/** Runs the checks and prints one line for each. Gives the exit status. */
+async function main(args) {
+	let options;
+	try {
+		options = parseOptions(args);
+	} catch (error) {
+		console.error(`${error.message}\n\n${usage()}`);
+		return 2;
+	}
+	if (options.help) {
+		console.log(usage());
+		return 0;
+	}
+	if (!nodeVersionOk(process.versions.node)) {
+		console.log(`FAIL  Node.js         ${process.versions.node}. pi 1.8.0 and this package need Node.js 22.19.0 or later.`);
+		return 1;
+	}
+	const { decodeText } = await import("../extensions/model-harness/profile.ts");
+	const { envRef } = await import("../extensions/model-harness/resolve.ts");
+
+	const agentDir = resolvePath(expandHome(options.agentDir ?? (process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"))));
+	let work;
+	if (options.workDir) {
+		work = resolvePath(expandHome(options.workDir));
+		if (existsSync(work) && (!statSync(work).isDirectory() || readdirSync(work).length > 0)) {
+			console.error(`--work-dir: ${work} is not an empty directory.\n\n${usage()}`);
+			return 2;
+		}
+		mkdirSync(work, { recursive: true });
+	} else work = mkdtempSync(join(tmpdir(), "pi-delegation-"));
+	const emptyDir = join(work, "empty"); // the work directory of the runs that need no project
+	mkdirSync(emptyDir);
+	const logFile = join(work, "harness.log");
+
+	// The text that the output must not show. A run of pi can print the endpoint address in an error.
+	const config = readSettings(join(agentDir, "model-harness", "config.json"), decodeText);
+	const secrets = typeof config.value === "object" && config.value !== null ? secretsOf(config.value, envRef) : [];
+	const hide = (text) => hideSecrets(text, secrets);
+	const results = [];
+	const line = (status, name, detail, more = []) => {
+		results.push({ status, name });
+		console.log(hide(`${status.padEnd(6)}${name.padEnd(16)}${detail}`));
+		for (const item of more) console.log(hide(`${" ".repeat(22)}${item}`));
+	};
+	const end = (note = "") => {
+		const failed = results.filter((r) => r.status === "FAIL").map((r) => r.name);
+		const warned = results.filter((r) => r.status === "warn").length;
+		console.log(failed.length > 0 ? `\n${count(failed.length, "check")} failed: ${failed.join(", ")}.` : `\nAll checks passed${warned > 0 ? ` (${count(warned, "warning")})` : ""}.`);
+		if (note) console.log(note);
+		console.log(hide(`Files of this run: ${work}`));
+		return failed.length > 0 ? 1 : 0;
+	};
+
+	let pi;
+	const piPackage = findPiPackage();
+	try {
+		pi = piInvocation({ piBin: process.env.PI_BIN, piPackage });
+	} catch (error) {
+		line("FAIL", "main session", error.message);
+		return end("The other checks did not run.");
+	}
+	// Every pi process of the testbench writes its harness log to one file in the work directory, not to the log of the user.
+	const envFor = (role) => {
+		const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", MODEL_HARNESS_LOG: logFile };
+		if (role === "subagent") env.MODEL_HARNESS_DEPTH = "1";
+		else delete env.MODEL_HARNESS_DEPTH;
+		return env;
+	};
+	let logRead = 0; // characters of the log that an earlier step read
+	/** The log lines that were written after the last call. */
+	const newLog = () => {
+		const text = readOptional(logFile) ?? "";
+		const fresh = text.slice(logRead);
+		logRead = text.length;
+		return readLog(fresh);
+	};
+	const mainArgs = options.main ? ["--model", options.main] : [];
+
+	// --- Checks with no model request ---
+	const mainProbe = await probePi({ pi, args: mainArgs, cwd: emptyDir, env: envFor("main"), timeoutMs: PROBE_TIMEOUT_MS });
+	const mainLog = newLog();
+	const mainApply = mainLog.applies.findLast((a) => a.pid === mainProbe.pid);
+	const mainProblem = mainProbe.startError ? `pi did not start (${pi.how}): ${mainProbe.startError}`
+		: mainProbe.timedOut ? `pi did not start in ${PROBE_TIMEOUT_MS / 1000} s`
+		: mainProbe.exit !== 0 ? `pi ended with status ${mainProbe.exit}: ${firstLine(mainProbe.stderr) || "no message"}`
+		: options.main && /not found for provider/i.test(mainProbe.stderr) ? `pi does not know the model "${options.main}". Give a model id of "pi --list-models" to --main.`
+		: !mainProbe.hasModel ? "pi has no model for the main session. Give --main <provider/id>, or select a model in pi one time."
+		: !mainApply ? "the model-harness extension wrote no log line. Install the package in this pi agent directory (README: the in-house procedure)."
+		: "";
+	if (mainProblem || !mainApply) {
+		line("FAIL", "main session", mainProblem);
+		return end("The other checks did not run.");
+	}
+	const mainModel = { model: mainApply.model, underlying: mainApply.underlying, profile: mainApply.profile };
+	const noMainProfile = mainApply.profile === "_default";
+	line(noMainProfile ? "warn" : "ok", "main session", `${mainApply.model} (${mainApply.underlying}), profile ${mainApply.profile}${noMainProfile ? "; no profile matches this model" : ""}`, mainLog.problems.map((p) => `problem at the start of pi: ${p}`));
+
+	const extensionDir = join(agentDir, "extensions", "subagent");
+	const FILES = ["index.ts", "agents.ts"];
+	const installed = Object.fromEntries(FILES.map((name) => [name, readOptional(join(extensionDir, name))]));
+	const example = piPackage ? Object.fromEntries(FILES.map((name) => [name, readOptional(join(piPackage.dir, "examples", "extensions", "subagent", name))])) : undefined;
+	const filesText = describeExtensionFiles(installed, example, piPackage?.version);
+	const hasTool = mainApply.tools.includes("subagent");
+	if (hasTool) line("ok", "subagent tool", `active in the main session; ${filesText}`);
+	else if (FILES.some((name) => installed[name] !== undefined)) line("FAIL", "subagent tool", `the main session has no tool with the name subagent; ${filesText}. pi did not load the tool: start pi and read its error message.`);
+	else line("FAIL", "subagent tool", `the main session has no tool with the name subagent. Copy index.ts and agents.ts of pi's subagent example to ${extensionDir} (docs/subagents.md).`);
+
+	const agentsDir = join(agentDir, "agents");
+	const { agents, notes } = readAgents(agentsDir);
+	if (agents.length === 0) line("FAIL", "agents", `no agent definition in ${agentsDir}. Copy examples/agents/*.md to it, and write your model ids in the model lines.`, notes);
+	else line("ok", "agents", `${count(agents.length, "definition")} in ${agentsDir}: ${agents.map((a) => a.name).join(", ")}`, notes);
+
+	/** @type {Map<string, ReturnType<typeof judgeAgentProbe>>} */
+	const verdicts = new Map();
+	for (const agent of agents) {
+		let probe;
+		if (agent.model) {
+			const run = await probePi({ pi, args: probeArgs(agent), cwd: emptyDir, env: envFor("subagent"), timeoutMs: PROBE_TIMEOUT_MS });
+			probe = { exit: run.exit, stderr: run.startError || run.stderr, timedOut: run.timedOut, apply: newLog().applies.findLast((a) => a.pid === run.pid) };
+		}
+		const verdict = judgeAgentProbe({ agent, probe, main: mainModel });
+		verdicts.set(agent.name, verdict);
+		line(verdict.status, `agent ${agent.name}`, verdict.detail);
+	}
+	if (agents.length > 0) {
+		const others = judgeOtherModels(agents.map((a) => ({ name: a.name, ...(/** @type {ReturnType<typeof judgeAgentProbe>} */ (verdicts.get(a.name))) })), mainModel);
+		line(others.status, "other models", others.detail);
+	}
+	if (options.static) return end("No model request was sent.");
+	return end();
+}
+
+/** true when Node.js started this file. A test that imports the file does not run the checks. */
+function startedAsProgram() {
+	try {
+		return process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+	} catch {
+		return false;
+	}
+}
+if (startedAsProgram()) {
+	let stopping = false;
+	for (const [name, status] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+		process.on(name, () => {
+			if (stopping) return;
+			stopping = true;
+			console.error(`scripts/delegation.mjs: ${name}. The pi run in progress is stopped.`);
+			const children = [...running];
+			let left = children.length;
+			if (left === 0) process.exit(status);
+			for (const child of children) stopTree(child, () => --left === 0 && process.exit(status));
+		});
+	}
+	process.exitCode = await main(process.argv.slice(2));
+}

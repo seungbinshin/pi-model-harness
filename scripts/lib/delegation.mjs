@@ -11,6 +11,15 @@ const seconds = (ms) => (ms / 1000).toFixed(1);
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const hasWord = (text, word) => String(text ?? "").toLowerCase().includes(String(word).toLowerCase());
 
+/**
+ * A model name in the form that the extension compares: lower case, no path before the name, "-" for spaces and "_".
+ * The rule is normalizeModelName of extensions/model-harness/profile.ts. An endpoint can report "vendor/Name" for one id,
+ * and aliases.json can have "Name" for another id of the same model: the keys of the two are equal.
+ * @param {string} name
+ * @returns {string}
+ */
+export const modelKey = (name) => String(name).toLowerCase().replace(/^.*\//, "").replace(/[\s_]+/g, "-");
+
 // --- Agent definitions ---
 
 /** The front matter lines and the text after them. undefined when the text has no front matter; body undefined when it has no end line. */
@@ -271,7 +280,7 @@ export function judgeAgentProbe({ agent, probe, main }) {
 	if (!apply) return fail("the model-harness extension wrote no log line for this process. Make sure that the package is installed in this pi agent directory.");
 	const notes = [];
 	if (apply.model !== agent.model && !apply.model.endsWith(`/${agent.model}`)) notes.push(`pi read "${agent.model}" as ${apply.model}`);
-	const otherModel = apply.underlying !== main.underlying;
+	const otherModel = modelKey(apply.underlying) !== modelKey(main.underlying);
 	if (!otherModel) notes.push("the same model as the main session");
 	const noProfile = apply.profile === "_default";
 	if (noProfile) notes.push("no profile matches this model");

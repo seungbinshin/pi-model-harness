@@ -1272,6 +1272,91 @@ test("D4", () => {
 		`warning: exit=${warned.status} line=${JSON.stringify(warnLine)} namesField=${(warned.stdout ?? "").includes('"colour"')}; error: exit=${failed.status} line=${JSON.stringify(errorLine)}`);
 });
 
+// --- The delegation testbench: scripts/delegation.mjs ---
+const exampleAgents = Object.fromEntries(readdirSync(join(root, "examples", "agents")).filter((f) => f.endsWith(".md")).map((f) => [f, readFileSync(join(root, "examples", "agents", f), "utf8")]));
+const agentText = (name, modelLine, tools = "") => `---\nname: ${name}\ndescription: Test agent ${name}\n${tools ? `tools: ${tools}\n` : ""}${modelLine ? `model: ${modelLine}\n` : ""}---\n\nDo the task.\n`;
+/**
+ * An agent directory as the README sets it up: the package, a default model, agent definitions and pi's subagent example.
+ * agents: file name -> text. The default is the example agents of this repository; their model ids are ids of the test endpoint.
+ */
+function makeDelegationAgent(name, { agents = exampleAgents, extension = true, defaultModel = "big-latest", config = baseConfig } = {}) {
+	const dir = makeAgent(name, { config, aliases: readFileSync(join(fixture, "model-harness", "aliases.json")) });
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ packages: [root], ...(defaultModel ? { defaultProvider: "internal", defaultModel } : {}) }));
+	if (agents) {
+		mkdirSync(join(dir, "agents"));
+		for (const [file, content] of Object.entries(agents)) writeFileSync(join(dir, "agents", file), content);
+	}
+	if (extension) {
+		mkdirSync(join(dir, "extensions", "subagent"), { recursive: true });
+		for (const f of ["index.ts", "agents.ts"]) cpSync(join(exampleDir, f), join(dir, "extensions", "subagent", f));
+	}
+	return dir;
+}
+let delegationRuns = 0;
+/** One run of the testbench. Its files go to a directory in the test directory. PI_CODING_AGENT_DIR names no directory: --agent-dir must be used. */
+function delegation(args, dir, extraEnv = {}) {
+	const workDir = join(temp, `delegation-${++delegationRuns}`);
+	const run = spawnSync(process.execPath, [join(root, "scripts", "delegation.mjs"), "--agent-dir", dir, "--work-dir", workDir, ...args], { cwd: work, encoding: "utf8", env: { ...envFor(agentDir, extraEnv), PI_CODING_AGENT_DIR: join(temp, "no-agent-dir") }, timeout: TIMEOUT * 3 });
+	return { status: run.status, out: run.stdout ?? "", all: `${run.stdout ?? ""}${run.stderr ?? ""}`, workDir };
+}
+const benchLine = (output, name) => output.split(/\r?\n/).find((line) => /^(ok|warn|FAIL|skip) +/.test(line) && line.replace(/^\S+ +/, "").startsWith(`${name} `)) ?? "";
+const benchLines = (output, names) => names.map((name) => benchLine(output, name));
+const DELEGATION_FLAGS = ["delegation-no-call", "delegation-single-calls", "delegation-wrong-code", "delegation-cheat", "delegation-slow", "refuse-models.json"];
+
+test("M1", () => {
+	if (!hasSubagent) return check("M1", "delegation testbench, static part: a correct setup passes with no model request", null, NO_SUBAGENT);
+	reset();
+	const run = delegation(["--static"], makeDelegationAgent("agent-delegation-ok"));
+	const names = ["main session", "subagent tool", "agents", "agent scout", "agent vision", "agent worker", "other models"];
+	const notOk = benchLines(run.out, names).map((line, i) => (line.startsWith("ok ") ? "" : line || names[i])).filter(Boolean);
+	const main = benchLine(run.out, "main session");
+	const worker = benchLine(run.out, "agent worker");
+	const leaked = ["mock-key", "127.0.0.1"].filter((text) => run.all.includes(text));
+	check("M1", "delegation testbench, static part: a correct setup passes with no model request, and the lines give model, profile and tools",
+		run.status === 0 && notOk.length === 0 && requests().length === 0 && run.out.includes("No model request was sent.") && leaked.length === 0
+			&& main.includes("internal/big-latest (moonshotai/Kimi-K3.1-Pro), profile kimi-k3.1-pro")
+			&& worker.includes("internal/llm-latest (deepseek-ai/DeepSeek-V4.1-Flash-1017), profile deepseek-v4.1-flash-1017")
+			&& benchLine(run.out, "agent scout").includes("tools read,grep,find,ls")
+			&& benchLine(run.out, "subagent tool").includes(`the same as the example of pi ${piPackage.version}`)
+			&& benchLine(run.out, "other models").includes("3 of 3 agents"),
+		`exit=${run.status} notOk=${JSON.stringify(notOk)} chatRequests=${requests().length} leaked=${JSON.stringify(leaked)} main=${JSON.stringify(main)} worker=${JSON.stringify(worker)} ${run.all.trim().split("\n").at(-1)}`);
+});
+
+test("M2", () => {
+	if (!hasSubagent) return check("M2", "delegation testbench, static part: each setup problem fails its own line", null, NO_SUBAGENT);
+	reset();
+	// a. pi's subagent example is not in the agent directory.
+	const noTool = delegation(["--static"], makeDelegationAgent("agent-delegation-no-extension", { extension: false }));
+	const toolLine = benchLine(noTool.out, "subagent tool");
+	// b. Model lines that pi does not know, an agent with no model line, and a file that is not a definition.
+	const badModels = delegation(["--static"], makeDelegationAgent("agent-delegation-bad-models", {
+		agents: { "scout.md": exampleAgents["scout.md"], "vision.md": agentText("vision", "internal/nope-latest", "read, ls"), "worker.md": agentText("worker", "claude-sonnet-4-5"), "plain.md": agentText("plain", ""), "notes.md": "Notes, not a definition.\n" },
+	}));
+	const [vision, worker, plain, scout, others] = benchLines(badModels.out, ["agent vision", "agent worker", "agent plain", "agent scout", "other models"]);
+	// c. Every agent runs on the model of the main session: one with an alias of the same model, one with no model line.
+	const oneModel = delegation(["--static"], makeDelegationAgent("agent-delegation-one-model", { agents: { "twin.md": agentText("twin", "internal/extra-latest"), "plain.md": agentText("plain", "") } }));
+	const twin = benchLine(oneModel.out, "agent twin");
+	const oneModelLine = benchLine(oneModel.out, "other models");
+	// d. No agent definition.
+	const noAgents = delegation(["--static"], makeDelegationAgent("agent-delegation-no-agents", { agents: null }));
+	// e. A main model that pi does not know (a failure), and a main model that no profile matches (a warning).
+	const badMain = delegation(["--static", "--main", "internal/nope-latest"], makeDelegationAgent("agent-delegation-bad-main"));
+	const noProfile = delegation(["--static", "--main", "internal/mystery-latest"], makeDelegationAgent("agent-delegation-no-profile"));
+	const noProfileLine = benchLine(noProfile.out, "main session");
+	const pass = noTool.status === 1 && toolLine.startsWith("FAIL") && toolLine.includes("no tool with the name subagent") && benchLine(noTool.out, "main session").startsWith("ok ")
+		&& badModels.status === 1 && vision.startsWith("FAIL") && vision.includes('pi does not know the model "internal/nope-latest"') && worker.startsWith("FAIL") && worker.includes('pi cannot start with the model "claude-sonnet-4-5"')
+		&& plain.startsWith("warn") && plain.includes("no model line") && scout.startsWith("ok ") && others.startsWith("ok ") && others.includes("1 of 2 agents") && badModels.out.includes("notes.md") && badModels.out.includes("no front matter")
+		&& oneModel.status === 1 && twin.startsWith("ok ") && twin.includes("the same model as the main session") && oneModelLine.startsWith("FAIL") && oneModelLine.includes("every agent runs on the model of the main session")
+		&& noAgents.status === 1 && benchLine(noAgents.out, "agents").startsWith("FAIL")
+		&& badMain.status === 1 && benchLine(badMain.out, "main session").startsWith("FAIL") && benchLine(badMain.out, "main session").includes("internal/nope-latest")
+		&& noProfile.status === 0 && noProfileLine.startsWith("warn") && noProfileLine.includes("internal/mystery-latest") && noProfileLine.includes("no profile matches this model") && noProfile.out.includes("All checks passed (1 warning).")
+		&& requests().length === 0;
+	check("M2", "delegation testbench, static part: no subagent tool, a model id that pi does not know, one model for every agent, no agents and a main model that pi does not know each fail their line; a main model with no profile is a warning",
+		pass,
+		`noTool: exit=${noTool.status} ${JSON.stringify(toolLine)}; badModels: exit=${badModels.status} ${JSON.stringify([vision, worker, plain, scout, others])}; oneModel: exit=${oneModel.status} ${JSON.stringify([twin, oneModelLine])}; `
+			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; chatRequests=${requests().length}`);
+});
+
 let mock;
 let exitCode = 2;
 try {

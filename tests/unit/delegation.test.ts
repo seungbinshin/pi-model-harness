@@ -12,10 +12,12 @@ import {
 	judgeParallel,
 	judgeRun,
 	judgeSingle,
+	modelKey,
 	parseAgent,
 	probeArgs,
 	readLog,
 } from "../../scripts/lib/delegation.mjs";
+import { normalizeModelName } from "../../extensions/model-harness/profile.ts";
 
 // --- parseAgent ---
 test("parseAgent: name, description, tools and model of a definition, and the text after the front matter", () => {
@@ -217,6 +219,19 @@ test("judgeAgentProbe: notes for another id, the same model as the main session,
 	// No tools line: pi gives the default tools.
 	const defaults = judgeAgentProbe({ agent: { name: "worker", model: "internal/small-latest" }, probe: { exit: 0, stderr: "", apply: smallApply }, main });
 	assert.match(defaults.detail, /tools read,ls$/);
+});
+
+test("modelKey: the same rule as the extension uses for a model name, so two names of one model are equal", () => {
+	for (const name of ["moonshotai/Kimi-K3.1-Pro", "Kimi-K3.1-Pro", "Kimi K3.1_Pro", "/srv/weights/model-a", "Qwen/Qwen3.6-35B-A3B", ""]) assert.equal(modelKey(name), normalizeModelName(name));
+	assert.equal(modelKey("moonshotai/Kimi-K3.1-Pro"), modelKey("Kimi-K3.1-Pro"));
+	assert.notEqual(modelKey("Qwen/Qwen3.6-35B-A3B"), modelKey("Qwen/Qwen4-35B-A3B"));
+});
+
+test("judgeAgentProbe: the endpoint name and the alias name of one model are the same model", () => {
+	// The endpoint reports "moonshotai/Kimi-K3.1-Pro" for the main id. aliases.json has "Kimi-K3.1-Pro" for the id of the agent.
+	const verdict = judgeAgentProbe({ agent: { name: "twin", model: "internal/extra-latest" }, probe: { exit: 0, stderr: "", apply: { ...smallApply, model: "internal/extra-latest", underlying: "Kimi-K3.1-Pro", profile: "kimi-k3.1-pro" } }, main });
+	assert.equal(verdict.otherModel, false);
+	assert.match(verdict.detail, /the same model as the main session/);
 });
 
 // --- judgeOtherModels ---
