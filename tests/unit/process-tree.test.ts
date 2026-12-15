@@ -38,7 +38,7 @@ test("stopTree stops the process and its child process, then calls onKilled", as
 	assert.ok(alive(child.pid!) && alive(pid));
 	let called = 0;
 	stopTree(child, () => called++, 300);
-	assert.ok(await waitUntil(() => !alive(pid) && child.exitCode === null ? child.signalCode !== null : !alive(pid), 5000), "the processes stopped");
+	assert.ok(await waitUntil(() => !alive(pid) && (child.exitCode !== null || child.signalCode !== null), 5000), "the processes stopped");
 	assert.ok(await waitUntil(() => called === 1, 2000), "onKilled was called one time");
 	assert.ok(!alive(pid));
 });

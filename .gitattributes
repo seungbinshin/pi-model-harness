@@ -1,3 +1,7 @@
 *.sh text eol=lf
 # The files of the bench pack go to the model and to the checks byte for byte: LF line ends on every system.
 eval/bench/** text=auto eol=lf
+# The delegation examples go to the model and to the checks in the same way.
+examples/agents/** text=auto eol=lf
+examples/prompts/** text=auto eol=lf
+examples/delegation/** text=auto eol=lf
