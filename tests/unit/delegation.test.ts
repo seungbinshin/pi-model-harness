@@ -23,28 +23,35 @@ import { normalizeModelName } from "../../extensions/model-harness/profile.ts";
 import { parseOptions } from "../../scripts/delegation.mjs";
 
 // --- parseAgent ---
+/** The definition in a text that pi uses. A text that pi does not use stops the test. */
+const definition = (text: string) => {
+	const agent = parseAgent(text);
+	if ("problem" in agent) throw new Error(`pi does not use this text: ${agent.problem}`);
+	return agent;
+};
+
 test("parseAgent: name, description, tools and model of a definition, and the text after the front matter", () => {
 	const agent = parseAgent("---\nname: scout\ndescription: Finds files\ntools: read, grep, find, ls\nmodel: internal/small-latest\n---\n\nFind the files.\n");
 	assert.deepEqual(agent, { name: "scout", description: "Finds files", tools: ["read", "grep", "find", "ls"], model: "internal/small-latest", prompt: "\nFind the files.\n" });
 });
 
 test("parseAgent: no tools line and no model line", () => {
-	const agent = parseAgent("---\nname: worker\ndescription: Does one task\n---\nDo the task.\n");
+	const agent = definition("---\nname: worker\ndescription: Does one task\n---\nDo the task.\n");
 	assert.equal(agent.tools, undefined);
 	assert.equal(agent.model, undefined);
 	assert.equal(agent.name, "worker");
 });
 
 test("parseAgent: quotes, a comment, a list in brackets, a list on lines, CRLF and a byte order mark", () => {
-	assert.equal(parseAgent('---\nname: "a b"\ndescription: \'x: y\'\nmodel: internal/llm-latest   # the fast model\n---\n').model, "internal/llm-latest");
-	assert.equal(parseAgent('---\nname: "a b"\ndescription: \'x: y\'\n---\n').name, "a b");
-	assert.equal(parseAgent('---\nname: "a b"\ndescription: \'x: y\'\n---\n').description, "x: y");
-	assert.deepEqual(parseAgent("---\nname: a\ndescription: d\ntools: [read, 'bash']\n---\n").tools, ["read", "bash"]);
-	assert.deepEqual(parseAgent("---\nname: a\ndescription: d\ntools:\n  - read\n  - ls\nmodel: m\n---\n").tools, ["read", "ls"]);
-	assert.equal(parseAgent("---\nname: a\ndescription: d\ntools:\n  - read\n  - ls\nmodel: m\n---\n").model, "m");
-	assert.equal(parseAgent("\uFEFF---\r\nname: a\r\ndescription: d\r\nmodel: m\r\n---\r\nBody\r\n").model, "m");
+	assert.equal(definition('---\nname: "a b"\ndescription: \'x: y\'\nmodel: internal/llm-latest   # the fast model\n---\n').model, "internal/llm-latest");
+	assert.equal(definition('---\nname: "a b"\ndescription: \'x: y\'\n---\n').name, "a b");
+	assert.equal(definition('---\nname: "a b"\ndescription: \'x: y\'\n---\n').description, "x: y");
+	assert.deepEqual(definition("---\nname: a\ndescription: d\ntools: [read, 'bash']\n---\n").tools, ["read", "bash"]);
+	assert.deepEqual(definition("---\nname: a\ndescription: d\ntools:\n  - read\n  - ls\nmodel: m\n---\n").tools, ["read", "ls"]);
+	assert.equal(definition("---\nname: a\ndescription: d\ntools:\n  - read\n  - ls\nmodel: m\n---\n").model, "m");
+	assert.equal(definition("\uFEFF---\r\nname: a\r\ndescription: d\r\nmodel: m\r\n---\r\nBody\r\n").model, "m");
 	// A "#" in a value with no space before it is part of the value.
-	assert.equal(parseAgent("---\nname: a\ndescription: issue#12\n---\n").description, "issue#12");
+	assert.equal(definition("---\nname: a\ndescription: issue#12\n---\n").description, "issue#12");
 });
 
 test("parseAgent: a file that pi does not use gives the reason", () => {
@@ -312,7 +319,10 @@ test("judgeOtherModels: one agent or more must run on a model that is not the mo
 });
 
 // --- judgeRun ---
-const goodRun = (text: string, extra: Record<string, unknown> = {}) => ({ exit: 0, timedOut: false, wallMs: 3210, stderr: "", result: { calls: [], finalText: text, turns: 1, errorTurns: 0, firstError: "", toolCalls: 0 }, ...extra });
+type Run = Parameters<typeof judgeSingle>[0]["run"];
+type Call = Run["result"]["calls"][number];
+type ChildResult = Call["results"][number];
+const goodRun = (text: string, extra: Partial<Run> = {}): Run => ({ exit: 0, timedOut: false, wallMs: 3210, stderr: "", result: { calls: [], finalText: text, turns: 1, errorTurns: 0, firstError: "", toolCalls: 0 }, ...extra });
 
 test("judgeRun: the answer of one agent process", () => {
 	const ok = judgeRun({ run: goodRun("Ready."), apply: smallApply, word: "READY", timeoutMs: 600000 });
@@ -331,9 +341,9 @@ test("judgeRun: the answer of one agent process", () => {
 });
 
 // --- judgeSingle ---
-const singleCall = (extra: Record<string, unknown> = {}) => ({ id: "c1", mode: "single", agents: ["scout"], done: true, isError: false, durationMs: 500, text: "MH-abc123", results: [{ agent: "scout", exitCode: 0, stopReason: "stop", model: "internal/small-latest", turns: 1, problem: "" }], ...extra });
-const mainRun = (calls: unknown[], finalText: string, extra: Record<string, unknown> = {}) => ({ exit: 0, timedOut: false, wallMs: 12340, stderr: "", result: { calls, finalText, turns: 2, errorTurns: 0, firstError: "", toolCalls: calls.length }, ...extra });
-const single = (run: unknown, applies: unknown[] = [smallApply]) => judgeSingle({ run, agent: { name: "scout" }, token: "MH-abc123", applies, expectedModel: "internal/small-latest", timeoutMs: 600000 });
+const singleCall = (extra: Partial<Call> = {}): Call => ({ id: "c1", mode: "single", agents: ["scout"], done: true, isError: false, durationMs: 500, text: "MH-abc123", results: [{ agent: "scout", exitCode: 0, stopReason: "stop", model: "internal/small-latest", turns: 1, problem: "" }], ...extra });
+const mainRun = (calls: Call[], finalText: string, extra: Partial<Run> = {}): Run => ({ exit: 0, timedOut: false, wallMs: 12340, stderr: "", result: { calls, finalText, turns: 2, errorTurns: 0, firstError: "", toolCalls: calls.length }, ...extra });
+const single = (run: Run, applies: Parameters<typeof judgeSingle>[0]["applies"] = [smallApply]) => judgeSingle({ run, agent: { name: "scout" }, token: "MH-abc123", applies, expectedModel: "internal/small-latest", timeoutMs: 600000 });
 
 test("judgeSingle: the main model calls the agent, the agent returns the token, the main model gives it", () => {
 	assert.deepEqual(single(mainRun([singleCall()], "The agent returned MH-abc123.")), { status: "ok", detail: "the main model called subagent (agent scout); internal/small-latest returned the token; 12.3 s" });
@@ -364,10 +374,10 @@ test("judgeSingle: each way to fail has its own text", () => {
 
 // --- judgeParallel ---
 const workerApply = (pid: number, timeMs: number) => ({ pid, role: "subagent", model: "internal/llm-latest", underlying: "deepseek-ai/DeepSeek-V4.1-Flash-1017", profile: "deepseek-v4.1-flash-1017", tools: ["read", "bash", "edit", "write"], timeMs });
-const workerResult = (extra: Record<string, unknown> = {}) => ({ agent: "worker", exitCode: 0, stopReason: "stop", model: "internal/llm-latest", turns: 3, problem: "", ...extra });
-const parallelCall = (n = 3, extra: Record<string, unknown> = {}) => ({ id: "p1", mode: "parallel", agents: Array.from({ length: n }, () => "worker"), done: true, isError: false, durationMs: 61000, text: `Parallel: ${n}/${n} succeeded`, results: Array.from({ length: n }, () => workerResult()), ...extra });
+const workerResult = (extra: Partial<ChildResult> = {}): ChildResult => ({ agent: "worker", exitCode: 0, stopReason: "stop", model: "internal/llm-latest", turns: 3, problem: "", ...extra });
+const parallelCall = (n = 3, extra: Partial<Call> = {}): Call => ({ id: "p1", mode: "parallel", agents: Array.from({ length: n }, () => "worker"), done: true, isError: false, durationMs: 61000, text: `Parallel: ${n}/${n} succeeded`, results: Array.from({ length: n }, () => workerResult()), ...extra });
 const tests3 = [{ name: "slug", passed: true }, { name: "clamp", passed: true }, { name: "chunk", passed: true }];
-const parallel = (run: unknown, applies: unknown[] = [workerApply(11, 1000), workerApply(12, 1300), workerApply(13, 1150)], tests: unknown[] = tests3) =>
+const parallel = (run: Run, applies: Parameters<typeof judgeParallel>[0]["applies"] = [workerApply(11, 1000), workerApply(12, 1300), workerApply(13, 1150)], tests: Parameters<typeof judgeParallel>[0]["tests"] = tests3) =>
 	judgeParallel({ run, applies, expectedModel: "internal/llm-latest", tests, timeoutMs: 600000 });
 
 test("judgeParallel: one parallel call, worker processes on the model of the worker, and the tests pass", () => {

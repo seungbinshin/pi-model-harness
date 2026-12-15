@@ -96,7 +96,7 @@ export function parseAgent(text) {
 
 /**
  * The options of a start with no model request, as the child process of this agent starts.
- * @param {{ model?: string, tools?: string[] }} agent
+ * @param {{ name?: string, model?: string, tools?: string[] }} agent
  * @returns {string[]}
  */
 export function probeArgs(agent) {
@@ -107,7 +107,7 @@ export function probeArgs(agent) {
  * The arguments of the child process, as pi's subagent example (pi 1.8.0) gives them.
  * An agent with no model line runs on the model of the main session. (The example gives such an agent the thinking level
  * of the main session too. The testbench does not: the level does not change what it checks.)
- * @param {{ model?: string, tools?: string[] }} agent
+ * @param {{ name?: string, model?: string, tools?: string[] }} agent
  * @param {{ task: string, promptFile?: string, mainModel?: string }} options promptFile: a file with the system prompt of the agent
  * @returns {string[]}
  */
