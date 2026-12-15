@@ -1330,9 +1330,11 @@ test("M2", () => {
 	const toolLine = benchLine(noTool.out, "subagent tool");
 	// b. Model lines that pi does not know, an agent with no model line, and a file that is not a definition.
 	const badModels = delegation(["--static"], makeDelegationAgent("agent-delegation-bad-models", {
-		agents: { "scout.md": exampleAgents["scout.md"], "vision.md": agentText("vision", "internal/nope-latest", "read, ls"), "worker.md": agentText("worker", "claude-sonnet-4-5"), "plain.md": agentText("plain", ""), "notes.md": "Notes, not a definition.\n" },
+		agents: { "scout.md": exampleAgents["scout.md"], "vision.md": agentText("vision", "internal/nope-latest", "read, ls"), "worker.md": agentText("worker", "claude-sonnet-4-5"), "plain.md": agentText("plain", ""), "notes.md": "Notes, not a definition.\n", "long.md": agentText("code-reviewer-with-a-long-name", "") },
 	}));
 	const [vision, worker, plain, scout, others] = benchLines(badModels.out, ["agent vision", "agent worker", "agent plain", "agent scout", "other models"]);
+	// A name that is longer than the name column keeps a space before the detail.
+	const longName = benchLine(badModels.out, "agent code-reviewer-with-a-long-name");
 	// c. Every agent runs on the model of the main session: one with an alias of the same model, one with no model line.
 	const oneModel = delegation(["--static"], makeDelegationAgent("agent-delegation-one-model", { agents: { "twin.md": agentText("twin", "internal/extra-latest"), "plain.md": agentText("plain", "") } }));
 	const twin = benchLine(oneModel.out, "agent twin");
@@ -1345,7 +1347,7 @@ test("M2", () => {
 	const noProfileLine = benchLine(noProfile.out, "main session");
 	const pass = noTool.status === 1 && toolLine.startsWith("FAIL") && toolLine.includes("no tool with the name subagent") && benchLine(noTool.out, "main session").startsWith("ok ")
 		&& badModels.status === 1 && vision.startsWith("FAIL") && vision.includes('pi does not know the model "internal/nope-latest"') && worker.startsWith("FAIL") && worker.includes('pi cannot start with the model "claude-sonnet-4-5"')
-		&& plain.startsWith("warn") && plain.includes("no model line") && scout.startsWith("ok ") && others.startsWith("ok ") && others.includes("1 of 2 agents") && badModels.out.includes("notes.md") && badModels.out.includes("no front matter")
+		&& plain.startsWith("warn") && plain.includes("no model line") && scout.startsWith("ok ") && others.startsWith("ok ") && others.includes("1 of 3 agents") && longName.startsWith("warn") && badModels.out.includes("notes.md") && badModels.out.includes("no front matter")
 		&& oneModel.status === 1 && twin.startsWith("ok ") && twin.includes("the same model as the main session") && oneModelLine.startsWith("FAIL") && oneModelLine.includes("every agent runs on the model of the main session")
 		&& noAgents.status === 1 && benchLine(noAgents.out, "agents").startsWith("FAIL")
 		&& badMain.status === 1 && benchLine(badMain.out, "main session").startsWith("FAIL") && benchLine(badMain.out, "main session").includes("internal/nope-latest")
@@ -1353,8 +1355,139 @@ test("M2", () => {
 		&& requests().length === 0;
 	check("M2", "delegation testbench, static part: no subagent tool, a model id that pi does not know, one model for every agent, no agents and a main model that pi does not know each fail their line; a main model with no profile is a warning",
 		pass,
-		`noTool: exit=${noTool.status} ${JSON.stringify(toolLine)}; badModels: exit=${badModels.status} ${JSON.stringify([vision, worker, plain, scout, others])}; oneModel: exit=${oneModel.status} ${JSON.stringify([twin, oneModelLine])}; `
+		`noTool: exit=${noTool.status} ${JSON.stringify(toolLine)}; badModels: exit=${badModels.status} ${JSON.stringify([vision, worker, plain, scout, others, longName])}; oneModel: exit=${oneModel.status} ${JSON.stringify([twin, oneModelLine])}; `
 			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; chatRequests=${requests().length}`);
+});
+
+/** One run of the testbench while a flag file of the mock endpoint is there. */
+function delegationWith(flagName, args, dir, content = "") {
+	flag(flagName, content);
+	try {
+		return delegation(args, dir);
+	} finally {
+		unflag(flagName);
+	}
+}
+
+test("M3", () => {
+	if (!hasSubagent) return check("M3", "delegation testbench, stage agents", null, NO_SUBAGENT);
+	const dir = makeDelegationAgent("agent-delegation-agents");
+	reset();
+	const good = delegation(["--stages", "agents"], dir);
+	const req = requests();
+	const runs = benchLines(good.out, ["run scout", "run vision", "run worker"]);
+	// The endpoint refuses one model id that pi knows. Only the line of that agent fails.
+	const refused = delegationWith("refuse-models.json", ["--stages", "agents"], dir, JSON.stringify(["small-latest"]));
+	const refusedLines = benchLines(refused.out, ["run scout", "run vision", "run worker"]);
+	// A later stage does not use an agent whose run failed: "single" takes the next agent, and "parallel" without its worker is skipped.
+	const nextAgent = delegationWith("refuse-models.json", ["--stages", "agents,single"], dir, JSON.stringify(["small-latest"]));
+	const noWorkerRun = delegationWith("refuse-models.json", ["--stages", "agents,parallel"], dir, JSON.stringify(["llm-latest"]));
+	// An agent that cannot start gets no run.
+	const broken = delegation(["--stages", "agents"], makeDelegationAgent("agent-delegation-agents-broken", { agents: { "scout.md": exampleAgents["scout.md"], "worker.md": agentText("worker", "internal/nope-latest") } }));
+	check("M3", "delegation testbench, stage agents: each agent answers as a subagent process on its own model; a model that the endpoint refuses fails its line only; an agent that cannot start is skipped",
+		good.status === 0 && runs.every((l) => l.startsWith("ok ") && l.includes("READY in ")) && !benchLine(good.out, "single") && !benchLine(good.out, "parallel")
+			&& req.length === 3 && req.every((r) => r.role === "subagent") && req.map((r) => r.model).sort().join() === "llm-latest,small-latest,vision-latest"
+			&& req.find((r) => r.model === "small-latest")?.tools.join() === "read,grep,find,ls" && existsSync(join(good.workDir, "run-scout.jsonl"))
+			&& refused.status === 1 && refusedLines[0].startsWith("FAIL") && refusedLines[0].includes("the model request failed") && refusedLines[1].startsWith("ok ") && refusedLines[2].startsWith("ok ")
+			&& nextAgent.status === 1 && benchLine(nextAgent.out, "run scout").startsWith("FAIL") && benchLine(nextAgent.out, "single").startsWith("ok ") && benchLine(nextAgent.out, "single").includes("(agent vision)")
+			&& noWorkerRun.status === 1 && benchLine(noWorkerRun.out, "run worker").startsWith("FAIL") && benchLine(noWorkerRun.out, "parallel").startsWith("skip") && noWorkerRun.out.includes("1 check failed: run worker.")
+			&& broken.status === 1 && benchLine(broken.out, "run scout").startsWith("ok ") && benchLine(broken.out, "run worker").startsWith("skip"),
+		`good: exit=${good.status} ${JSON.stringify(runs)} requests=${JSON.stringify(req.map((r) => `${r.model}:${r.role}:${r.tools.join("+")}`))}; refused: exit=${refused.status} ${JSON.stringify(refusedLines)}; broken: exit=${broken.status} ${JSON.stringify(benchLine(broken.out, "run worker"))}; nextAgent: ${JSON.stringify(benchLine(nextAgent.out, "single"))}; noWorkerRun: ${JSON.stringify(benchLine(noWorkerRun.out, "parallel"))}`);
+});
+
+test("M4", () => {
+	if (!hasSubagent) return check("M4", "delegation testbench, stage single", null, NO_SUBAGENT);
+	const dir = makeDelegationAgent("agent-delegation-single");
+	const single = (run) => benchLine(run.out, "single");
+	reset();
+	const good = delegation(["--stages", "single"], dir);
+	const req = requests();
+	const mainRequests = req.filter((r) => r.model === "big-latest");
+	const childRequests = req.filter((r) => r.model !== "big-latest");
+	// --agent selects the agent.
+	reset();
+	const named = delegation(["--stages", "single", "--agent", "vision"], dir);
+	const namedChild = requests().filter((r) => r.model !== "big-latest");
+	// A main model that answers with no call. An agent name that is not there. No subagent tool: the stage does not run.
+	const noCall = delegationWith("delegation-no-call", ["--stages", "single"], dir);
+	const unknown = delegation(["--stages", "single", "--agent", "nobody"], dir);
+	const noTool = delegation(["--stages", "single"], makeDelegationAgent("agent-delegation-single-no-tool", { extension: false }));
+	check("M4", "delegation testbench, stage single: the main model has the subagent tool only and calls the agent, the agent runs on its own model and its token comes back; no call, an unknown agent and no subagent tool do not pass",
+		good.status === 0 && single(good).startsWith("ok ") && single(good).includes("(agent scout)") && single(good).includes("internal/small-latest returned the token")
+			&& mainRequests.length === 2 && mainRequests.every((r) => r.tools.join() === "subagent" && r.role === "main") && childRequests.length === 1 && childRequests[0].model === "small-latest" && childRequests[0].role === "subagent"
+			&& named.status === 0 && single(named).includes("(agent vision)") && namedChild.length === 1 && namedChild[0].model === "vision-latest"
+			&& noCall.status === 1 && single(noCall).startsWith("FAIL") && single(noCall).includes("did not call the subagent tool")
+			&& unknown.status === 1 && single(unknown).startsWith("FAIL") && single(unknown).includes("nobody")
+			&& noTool.status === 1 && single(noTool).startsWith("skip"),
+		`good: exit=${good.status} ${JSON.stringify(single(good))} main=${JSON.stringify(mainRequests.map((r) => `${r.role}:${r.tools.join("+")}`))} child=${JSON.stringify(childRequests.map((r) => `${r.model}:${r.role}`))}; named: exit=${named.status} ${JSON.stringify(single(named))}; `
+			+ `noCall: exit=${noCall.status} ${JSON.stringify(single(noCall))}; unknown: exit=${unknown.status} ${JSON.stringify(single(unknown))}; noTool: exit=${noTool.status} ${JSON.stringify(single(noTool))}`);
+});
+
+test("M5", () => {
+	if (!hasSubagent) return check("M5", "delegation testbench, stage parallel", null, NO_SUBAGENT);
+	const dir = makeDelegationAgent("agent-delegation-parallel");
+	const parallel = (run) => benchLine(run.out, "parallel");
+	const TASKS = ["slug", "clamp", "chunk"];
+	const demo = join(root, "examples", "delegation");
+	reset();
+	const good = delegation(["--stages", "parallel"], dir);
+	const workers = requests().filter((r) => r.model === "llm-latest");
+	const solved = TASKS.every((name) => existsSync(join(good.workDir, "project", "src", `${name}.js`)) && readFileSync(join(good.workDir, "project", "src", `${name}.js`), "utf8") === readFileSync(join(demo, "solution", "src", `${name}.js`), "utf8"));
+	// The work is done in a copy. The project of the repository does not change.
+	const untouched = TASKS.every((name) => readFileSync(join(demo, "project", "src", `${name}.js`), "utf8").includes("not implemented"));
+	const singleCalls = delegationWith("delegation-single-calls", ["--stages", "parallel"], dir);
+	const wrongCode = delegationWith("delegation-wrong-code", ["--stages", "parallel"], dir);
+	// The workers change the test files and not the code. The testbench puts the test files back before it runs them.
+	const cheat = delegationWith("delegation-cheat", ["--stages", "parallel"], dir);
+	const noCall = delegationWith("delegation-no-call", ["--stages", "parallel"], dir);
+	const noWorker = delegation(["--stages", "parallel"], makeDelegationAgent("agent-delegation-no-worker", { agents: { "scout.md": exampleAgents["scout.md"] } }));
+	// A worker definition that cannot start has its own FAIL line. The stage is skipped and does not give a second failure.
+	const brokenWorker = delegation(["--stages", "parallel"], makeDelegationAgent("agent-delegation-broken-worker", { agents: { "scout.md": exampleAgents["scout.md"], "worker.md": agentText("worker", "internal/nope-latest") } }));
+	check("M5", "delegation testbench, stage parallel: the fanout prompt gives the three tasks to worker processes in one call and the tests pass; a single call, wrong code, a changed test, no call and no worker agent each fail; a worker that cannot start skips the stage",
+		good.status === 0 && parallel(good).startsWith("ok ") && parallel(good).includes("1 parallel call with 3 tasks for worker") && parallel(good).includes("3 worker processes on internal/llm-latest") && parallel(good).includes("tests 3/3")
+			&& workers.length === 6 && workers.every((r) => r.role === "subagent") && solved && untouched
+			&& singleCalls.status === 1 && parallel(singleCalls).startsWith("FAIL") && parallel(singleCalls).includes("not in parallel mode")
+			&& wrongCode.status === 1 && parallel(wrongCode).includes("tests 2/3 (failed: slug)")
+			&& cheat.status === 1 && parallel(cheat).includes("tests 0/3")
+			&& noCall.status === 1 && parallel(noCall).includes("did not call the subagent tool: it did the work alone (tests 0/3)")
+			&& noWorker.status === 1 && parallel(noWorker).startsWith("FAIL") && parallel(noWorker).includes("no agent with the name worker")
+			&& brokenWorker.status === 1 && parallel(brokenWorker).startsWith("skip") && parallel(brokenWorker).includes("the agent worker cannot start") && brokenWorker.out.includes("1 check failed: agent worker."),
+		`good: exit=${good.status} ${JSON.stringify(parallel(good))} workerRequests=${workers.length} solved=${solved} untouched=${untouched}; singleCalls: ${JSON.stringify(parallel(singleCalls))}; wrongCode: ${JSON.stringify(parallel(wrongCode))}; `
+			+ `cheat: ${JSON.stringify(parallel(cheat))}; noCall: ${JSON.stringify(parallel(noCall))}; noWorker: ${JSON.stringify(parallel(noWorker))}; brokenWorker: ${JSON.stringify(parallel(brokenWorker))}`);
+});
+
+test("M6", () => {
+	if (!hasSubagent) return check("M6", "delegation testbench: all stages, usage errors, the time limit and hidden text", null, NO_SUBAGENT);
+	// With no option every stage runs.
+	reset();
+	const all = delegation([], makeDelegationAgent("agent-delegation-all"));
+	const names = ["main session", "subagent tool", "agents", "agent scout", "agent vision", "agent worker", "other models", "run scout", "run vision", "run worker", "single", "parallel"];
+	const notOk = benchLines(all.out, names).map((line, i) => (line.startsWith("ok ") ? "" : line || names[i])).filter(Boolean);
+	// A usage error: status 2 and the usage text. --help: status 0.
+	const direct = (args) => spawnSync(process.execPath, [join(root, "scripts", "delegation.mjs"), ...args], { cwd: work, encoding: "utf8", env: envFor(agentDir), timeout: TIMEOUT });
+	const notEmpty = join(temp, "delegation-not-empty");
+	mkdirSync(notEmpty);
+	writeFileSync(join(notEmpty, "file.txt"), "x");
+	const usageErrors = [["--bogus"], ["--stages", "nothing"], ["--static", "--stages", "agents"], ["--timeout-ms", "0"], ["--agent-dir"], ["--work-dir", notEmpty]];
+	const notRefused = usageErrors.filter((args) => {
+		const run = direct(args);
+		return run.status !== 2 || !run.stderr.includes("Usage: node scripts/delegation.mjs");
+	});
+	const help = direct(["--help"]);
+	// The time limit: the agent answers after 30 s, and the limit of one run is 3 s.
+	const started = Date.now();
+	const slow = delegationWith("delegation-slow", ["--stages", "agents", "--timeout-ms", "3000"], makeDelegationAgent("agent-delegation-slow", { agents: { "scout.md": exampleAgents["scout.md"] } }));
+	const slowMs = Date.now() - started;
+	// fetch refuses a URL with credentials, and its message has the URL. pi reports that at its start. The output must not show it.
+	const hidden = delegation(["--static"], makeDelegationAgent("agent-delegation-credentials", { config: { ...baseConfig, baseUrl: "http://user:pw@127.0.0.1:9/v1" } }));
+	const leaked = ["user:pw", "127.0.0.1", "mock-key"].filter((text) => hidden.all.includes(text) || all.all.includes(text));
+	check("M6", "delegation testbench: with no option every stage runs and passes; a usage error ends with status 2; a run past the time limit fails; the endpoint address and the API key are not shown",
+		all.status === 0 && notOk.length === 0 && all.out.includes("All checks passed.")
+			&& notRefused.length === 0 && help.status === 0 && help.stdout.includes("--stages <list>")
+			&& slow.status === 1 && benchLine(slow.out, "run scout").includes("no answer in 3 s (the time limit)") && slowMs < 25000
+			&& benchLine(hidden.out, "main session").startsWith("warn") && hidden.out.includes("problem at the start of pi") && hidden.out.includes("<hidden>") && leaked.length === 0,
+		`all: exit=${all.status} notOk=${JSON.stringify(notOk)}; usage not refused=${JSON.stringify(notRefused)} help=${help.status}; slow: exit=${slow.status} ${JSON.stringify(benchLine(slow.out, "run scout"))} ms=${slowMs}; `
+			+ `hidden: ${JSON.stringify(benchLine(hidden.out, "main session"))} hasHidden=${hidden.out.includes("<hidden>")} leaked=${JSON.stringify(leaked)}`);
 });
 
 let mock;
@@ -1377,7 +1510,7 @@ try {
 			check(c.ids[0], "the check stopped with an error", false, error.message);
 		} finally {
 			restoreMapping();
-			for (const name of ["no-models", "slow-models", "limits.json"]) unflag(name);
+			for (const name of ["no-models", "slow-models", "limits.json", ...DELEGATION_FLAGS]) unflag(name);
 		}
 	}
 	const failed = results.filter((r) => r.pass === false).length;

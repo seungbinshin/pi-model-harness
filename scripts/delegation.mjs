@@ -33,7 +33,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nodeVersionOk } from "./doctor.mjs";
-import { childArgs, collectRun, describeExtensionFiles, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
+import { childArgs, collectRun, describeExtensionFiles, errorLine, fanoutPrompt, judgeAgentProbe, judgeOtherModels, judgeParallel, judgeRun, judgeSingle, parseAgent, probeArgs, readLog } from "./lib/delegation.mjs";
 import { findPiPackage, piInvocation } from "./lib/pi-command.mjs";
 import { probePi, running, runPi } from "./lib/pi-run.mjs";
 import { stopTree } from "./lib/process-tree.mjs";
@@ -47,7 +47,6 @@ const GOAL = "Do the three tasks in TASKS.md.";
 const WORKER = "worker";
 
 const usage = () => readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).filter((l) => l.startsWith("//")).map((l) => l.slice(3)).join("\n");
-const firstLine = (text) => String(text ?? "").trim().split(/\r?\n/)[0] ?? "";
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const readOptional = (path) => {
 	try {
@@ -155,7 +154,7 @@ async function main(args) {
 	const results = [];
 	const line = (status, name, detail, more = []) => {
 		results.push({ status, name });
-		console.log(hide(`${status.padEnd(6)}${name.padEnd(16)}${detail}`));
+		console.log(hide(`${status.padEnd(6)}${name.padEnd(15)} ${detail}`));
 		for (const item of more) console.log(hide(`${" ".repeat(22)}${item}`));
 	};
 	const end = (note = "") => {
@@ -198,7 +197,7 @@ async function main(args) {
 	const mainApply = mainLog.applies.findLast((a) => a.pid === mainProbe.pid);
 	const mainProblem = mainProbe.startError ? `pi did not start (${pi.how}): ${mainProbe.startError}`
 		: mainProbe.timedOut ? `pi did not start in ${PROBE_TIMEOUT_MS / 1000} s`
-		: mainProbe.exit !== 0 ? `pi ended with status ${mainProbe.exit}: ${firstLine(mainProbe.stderr) || "no message"}`
+		: mainProbe.exit !== 0 ? `pi ended with status ${mainProbe.exit}: ${errorLine(mainProbe.stderr) || "no message"}`
 		: options.main && /not found for provider/i.test(mainProbe.stderr) ? `pi does not know the model "${options.main}". Give a model id of "pi --list-models" to --main.`
 		: !mainProbe.hasModel ? "pi has no model for the main session. Give --main <provider/id>, or select a model in pi one time."
 		: !mainApply ? "the model-harness extension wrote no log line. Install the package in this pi agent directory (README: the in-house procedure)."
@@ -209,7 +208,7 @@ async function main(args) {
 	}
 	const mainModel = { model: mainApply.model, underlying: mainApply.underlying, profile: mainApply.profile };
 	const noMainProfile = mainApply.profile === "_default";
-	line(noMainProfile ? "warn" : "ok", "main session", `${mainApply.model} (${mainApply.underlying}), profile ${mainApply.profile}${noMainProfile ? "; no profile matches this model" : ""}`, mainLog.problems.map((p) => `problem at the start of pi: ${p}`));
+	line(noMainProfile || mainLog.problems.length > 0 ? "warn" : "ok", "main session", `${mainApply.model} (${mainApply.underlying}), profile ${mainApply.profile}${noMainProfile ? "; no profile matches this model" : ""}`, mainLog.problems.map((p) => `problem at the start of pi: ${p}`));
 
 	const extensionDir = join(agentDir, "extensions", "subagent");
 	const FILES = ["index.ts", "agents.ts"];
@@ -243,6 +242,80 @@ async function main(args) {
 		line(others.status, "other models", others.detail);
 	}
 	if (options.static) return end("No model request was sent.");
+
+	// --- Stages with model requests ---
+	/** The verdict of an agent that can start. undefined for an agent that cannot. */
+	const usable = (name) => {
+		const verdict = verdicts.get(name);
+		return verdict && verdict.status !== "FAIL" && verdict.resolved ? { ...verdict, resolved: verdict.resolved } : undefined;
+	};
+	const safe = (name) => name.replace(/[^\w.-]/g, "_");
+	/** One pi run in print mode with JSON records. The records go to a file in the work directory. */
+	const run = async ({ args, cwd, role, prompt, events }) => {
+		const collector = collectRun();
+		const done = await runPi({ pi, args, cwd, env: envFor(role), timeoutMs: options.timeoutMs, onLine: collector.add, eventsFile: join(work, events), prompt });
+		return { ...done, stderr: done.startError || done.stderr, result: collector.result() };
+	};
+
+	const failedRuns = new Set(); // agents whose run in the stage "agents" failed: the later stages do not use them
+	if (options.stages.includes("agents")) {
+		// Each agent gets one request, in a process that starts as pi's subagent example starts it.
+		for (const agent of agents) {
+			if (!usable(agent.name)) {
+				line("skip", `run ${agent.name}`, "the agent cannot start");
+				continue;
+			}
+			const promptFile = agent.prompt.trim() ? join(work, `prompt-${safe(agent.name)}.md`) : undefined;
+			if (promptFile) writeFileSync(promptFile, agent.prompt);
+			const args = childArgs(agent, { task: `Answer with the one word ${READY}. Do not use a tool.`, promptFile, mainModel: mainModel.model });
+			const done = await run({ args, cwd: emptyDir, role: "subagent", events: `run-${safe(agent.name)}.jsonl` });
+			const verdict = judgeRun({ run: done, apply: newLog().applies.findLast((a) => a.pid === done.pid), word: READY, timeoutMs: options.timeoutMs });
+			if (verdict.status === "FAIL") failedRuns.add(agent.name);
+			line(verdict.status, `run ${agent.name}`, verdict.detail);
+		}
+	}
+
+	if (options.stages.includes("single")) {
+		const candidates = agents.filter((a) => usable(a.name) && !failedRuns.has(a.name));
+		const chosen = options.agent ? candidates.find((a) => a.name === options.agent) : (candidates.find((a) => usable(a.name)?.otherModel) ?? candidates[0]);
+		const expected = chosen ? usable(chosen.name) : undefined;
+		if (!hasTool) line("skip", "single", "the main session has no subagent tool");
+		else if (options.agent && !agents.some((a) => a.name === options.agent)) line("FAIL", "single", `--agent: no agent with the name ${options.agent}`);
+		else if (!chosen || !expected) line("skip", "single", options.agent ? `the agent ${options.agent} ${failedRuns.has(options.agent) ? "failed its run" : "cannot start"}` : "no agent can start and answer");
+		else {
+			// The main model has the subagent tool only. The token comes back only when the call, the agent process and the answer are good.
+			const token = `MH-${randomBytes(3).toString("hex")}`;
+			const prompt = `Call the subagent tool one time: agent "${chosen.name}", task: "Answer with the one word ${token}. Do not use a tool." Then answer with the word that the agent returned.`;
+			newLog();
+			const done = await run({ args: ["-p", "--mode", "json", "--no-session", ...mainArgs, "--tools", "subagent"], cwd: emptyDir, role: "main", prompt, events: "single.jsonl" });
+			const verdict = judgeSingle({ run: done, agent: chosen, token, applies: newLog().applies, expectedModel: expected.resolved.model, timeoutMs: options.timeoutMs });
+			line(verdict.status, "single", verdict.detail);
+		}
+	}
+
+	if (options.stages.includes("parallel")) {
+		const expected = usable(WORKER);
+		if (!hasTool) line("skip", "parallel", "the main session has no subagent tool");
+		else if (!agents.some((a) => a.name === WORKER)) line("FAIL", "parallel", `no agent with the name ${WORKER}. Copy examples/agents/worker.md to ${agentsDir}, and write your model id in its model line.`);
+		else if (!expected || failedRuns.has(WORKER)) line("skip", "parallel", `the agent ${WORKER} ${expected ? "failed its run" : "cannot start"}`);
+		else {
+			// The main model has every tool and the prompt of the example template. The work is done in a copy of the demo project.
+			const source = join(root, "examples", "delegation", "project");
+			const project = join(work, "project");
+			cpSync(source, project, { recursive: true });
+			const prompt = fanoutPrompt(readFileSync(join(root, "examples", "prompts", "fanout.md"), "utf8"), GOAL);
+			newLog();
+			const done = await run({ args: ["-p", "--mode", "json", "--no-session", ...mainArgs], cwd: project, role: "main", prompt, events: "parallel.jsonl" });
+			// A changed test must not pass a task: the test files of the repository are put back before they run.
+			cpSync(join(source, "test"), join(project, "test"), { recursive: true, force: true });
+			const tests = readdirSync(join(source, "test")).filter((f) => f.endsWith(".test.js")).sort().map((file) => ({
+				name: file.replace(/\.test\.js$/, ""),
+				passed: spawnSync(process.execPath, [join("test", file)], { cwd: project, stdio: "ignore", timeout: 60000, windowsHide: true }).status === 0,
+			}));
+			const verdict = judgeParallel({ run: done, applies: newLog().applies, expectedModel: expected.resolved.model, tests, timeoutMs: options.timeoutMs, worker: WORKER });
+			line(verdict.status, "parallel", verdict.detail);
+		}
+	}
 	return end();
 }
 

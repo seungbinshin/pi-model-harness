@@ -6,6 +6,7 @@ import {
 	childArgs,
 	collectRun,
 	describeExtensionFiles,
+	errorLine,
 	fanoutPrompt,
 	judgeAgentProbe,
 	judgeOtherModels,
@@ -18,6 +19,7 @@ import {
 	readLog,
 } from "../../scripts/lib/delegation.mjs";
 import { normalizeModelName } from "../../extensions/model-harness/profile.ts";
+import { parseOptions } from "../../scripts/delegation.mjs";
 
 // --- parseAgent ---
 test("parseAgent: name, description, tools and model of a definition, and the text after the front matter", () => {
@@ -138,7 +140,7 @@ test("collectRun: the problem of a child result, and an error turn of the main m
 		type: "tool_execution_end", toolCallId: "c1", toolName: "subagent", isError: true, durationMs: 9,
 		result: { content: [{ type: "text", text: "Parallel: 1/4 succeeded" }], details: { mode: "parallel", results: [
 			childResult({ agent: "worker" }),
-			childResult({ agent: "worker", exitCode: 1, stderr: "Error: Model x is ambiguous\nmore" }),
+			childResult({ agent: "worker", exitCode: 1, stderr: "Warning: w\nError: Model x is ambiguous\nmore" }),
 			childResult({ agent: "worker", stopReason: "error", errorMessage: "404 The model does not exist" }),
 			childResult({ agent: "worker", stopReason: "aborted" }),
 		] } },
@@ -150,12 +152,43 @@ test("collectRun: the problem of a child result, and an error turn of the main m
 	assert.equal(result.firstError, "400 bad request");
 });
 
+// --- errorLine ---
+test("errorLine: the line of stderr that names the error, not a warning before it", () => {
+	assert.equal(errorLine("Warning: something small\nError: the real cause\n    at x (y.js:1:1)\n"), "Error: the real cause");
+	assert.equal(errorLine("(node:1) ExperimentalWarning: x\nerror: lower case too\n"), "error: lower case too");
+	// With no error line: the last line that has text.
+	assert.equal(errorLine("first\nsecond\n\n"), "second");
+	assert.equal(errorLine(""), "");
+	assert.equal(errorLine(undefined), "");
+});
+
+// --- parseOptions of scripts/delegation.mjs ---
+test("parseOptions: the defaults, and each option", () => {
+	assert.deepEqual(parseOptions([]), { agentDir: undefined, main: undefined, static: false, stages: ["agents", "single", "parallel"], agent: undefined, timeoutMs: 600000, workDir: undefined, help: false });
+	const options = parseOptions(["--agent-dir", "/a", "--main", "internal/big-latest", "--stages", "parallel, agents,agents", "--agent", "scout", "--timeout-ms", "5000", "--work-dir", "/w"]);
+	assert.deepEqual(options, { agentDir: "/a", main: "internal/big-latest", static: false, stages: ["agents", "parallel"], agent: "scout", timeoutMs: 5000, workDir: "/w", help: false });
+	assert.equal(parseOptions(["--static"]).static, true);
+	assert.equal(parseOptions(["-h"]).help, true);
+});
+
+test("parseOptions: an unknown option, a missing value and a value that is not permitted are errors", () => {
+	assert.throws(() => parseOptions(["--bogus"]), /Unknown option: --bogus/);
+	assert.throws(() => parseOptions(["--main"]), /--main needs a value/);
+	assert.throws(() => parseOptions(["--stages", "agents,nothing"]), /unknown stage nothing/);
+	assert.throws(() => parseOptions(["--stages", ","]), /no stage/);
+	assert.throws(() => parseOptions(["--timeout-ms", "0"]), /--timeout-ms needs a number/);
+	assert.throws(() => parseOptions(["--timeout-ms", "1e3"]), /--timeout-ms needs a number/);
+	assert.throws(() => parseOptions(["--static", "--stages", "agents"]), /cannot be used together/);
+});
+
 // --- describeExtensionFiles ---
 test("describeExtensionFiles: the copy in the agent directory against the example of the installed pi", () => {
 	const example = { "index.ts": "A", "agents.ts": "B" };
 	assert.equal(describeExtensionFiles({ "index.ts": "A", "agents.ts": "B" }, example, "1.8.0"), "the files are the same as the example of pi 1.8.0");
 	assert.equal(describeExtensionFiles({ "index.ts": "A\r\n", "agents.ts": "B" }, { "index.ts": "A\n", "agents.ts": "B" }, "1.8.0"), "the files are the same as the example of pi 1.8.0");
 	assert.match(describeExtensionFiles({ "index.ts": "A2", "agents.ts": "B" }, example, "1.9.0"), /index\.ts is not the same as the example of pi 1\.9\.0/);
+	assert.match(describeExtensionFiles({ "index.ts": "A2", "agents.ts": "B2" }, example, "1.9.0"), /index\.ts and agents\.ts are not the same as the example of pi 1\.9\.0/);
+	assert.match(describeExtensionFiles({ "index.ts": "A" }, example, "1.8.0"), /agents\.ts is not the same/);
 	assert.match(describeExtensionFiles({}, example, "1.8.0"), /not in extensions\/subagent of the agent directory/);
 	assert.match(describeExtensionFiles({ "index.ts": "A", "agents.ts": "B" }, undefined, undefined), /not compared/);
 });
@@ -193,6 +226,8 @@ test("judgeAgentProbe: a model id that pi does not know fails", () => {
 	assert.equal(ambiguous.status, "FAIL");
 	assert.match(ambiguous.detail, /pi cannot start with the model "claude-sonnet-4-5": Error: Model "claude-sonnet-4-5" is ambiguous across providers: a, b\./);
 	assert.equal(ambiguous.otherModel, false);
+	const warned = judgeAgentProbe({ agent: { name: "worker", model: "x" }, probe: { exit: 1, stderr: "Warning: old setting\nError: the cause\n", apply: undefined }, main });
+	assert.match(warned.detail, /pi cannot start with the model "x": Error: the cause/);
 	const silent = judgeAgentProbe({ agent: { name: "worker", model: "m" }, probe: { exit: 0, stderr: "", apply: undefined }, main });
 	assert.equal(silent.status, "FAIL");
 	assert.match(silent.detail, /the model-harness extension wrote no log line/);

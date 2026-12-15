@@ -14,6 +14,11 @@
 // a tool message without a name, an assistant message without "reasoning_content", or one with it, as some proxies and servers do.
 // Prompts for eval/run.mjs: EVAL-WRITE-ANSWER (a write tool call), EVAL-SLOW (the reply comes after 30 s),
 // EVAL-SLOW-TOOL <file> (a bash command that writes the file after 4 s), EVAL-ERROR (HTTP 400).
+// Prompts of scripts/delegation.mjs (the delegation testbench): the main model calls the subagent tool as the prompt says, an agent
+// answers with the word that its task names, and a worker writes the reference solution of examples/delegation.
+// Flag files for these prompts: delegation-no-call (the main model answers with no call), delegation-single-calls (one single call
+// for the fanout prompt), delegation-wrong-code (the worker of the slug task writes wrong code), delegation-cheat (each worker changes
+// its test file and not the code), delegation-slow (an agent answers after 30 s), refuse-models.json (a list of served ids: HTTP 404).
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -39,7 +44,7 @@ const textOf = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) 
 const toolCall = (name, args, index = 0) => ({ index, id: `call_${Date.now()}_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
 /** Decide the scripted reply: { content, tool_calls, reasoning_content }. */
-function script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, upstream }) {
+function script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, lastTool, msgs, upstream }) {
 	const say = (content, extra = {}) => ({ content, ...extra });
 	const call = (name, args) => ({ content: null, tool_calls: [toolCall(name, args)] });
 	const allUser = msgs.filter((m) => m.role === "user").map((m) => textOf(m.content)).join("\n");
@@ -76,6 +81,33 @@ function script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, u
 		return { content: null, tool_calls: body.parallel_tool_calls === false ? calls.slice(0, 1) : calls };
 	}
 	if (/PROBE-TOOL/.test(lastUser) && tools.includes("get_time")) return call("get_time", {});
+	// Scripts for scripts/delegation.mjs. A flag file in the state directory changes the behavior.
+	const flagged = (name) => existsSync(join(state, name));
+	// The main model of the stage "single": it calls the agent that the prompt names, then gives the result of the agent.
+	const single = lastUser.match(/Call the subagent tool one time: agent "([^"]+)", task: "([^"]+)"/);
+	if (single && tools.includes("subagent")) {
+		if (flagged("delegation-no-call")) return say("I did the work myself.");
+		if (!hasToolResult) return call("subagent", { agent: single[1], task: single[2] });
+		return say(`The agent returned: ${lastTool}`);
+	}
+	// The main model of the stage "parallel": the prompt of examples/prompts/fanout.md. One call with a task for each file.
+	if (/call the subagent tool one time in parallel mode/.test(lastUser) && tools.includes("subagent")) {
+		const task = (n, name) => ({ agent: "worker", task: `Do task ${n} of TASKS.md: change src/${name}.js so that "node test/${name}.test.js" passes.` });
+		if (flagged("delegation-no-call")) return say("I did the three tasks myself.");
+		if (hasToolResult) return say("The workers did the three tasks.");
+		return call("subagent", flagged("delegation-single-calls") ? task(1, "slug") : { tasks: [task(1, "slug"), task(2, "clamp"), task(3, "chunk")] });
+	}
+	// A worker of the stage "parallel": it writes the reference solution of its task.
+	const change = lastUser.match(/change src\/(\w+)\.js so that/);
+	if (change && tools.includes("write")) {
+		if (hasToolResult) return say(`Changed src/${change[1]}.js. The check passes.`);
+		if (flagged("delegation-cheat")) return call("write", { path: `test/${change[1]}.test.js`, content: '"use strict";\nrequire("node:test").test("always", () => {});\n' });
+		if (flagged("delegation-wrong-code") && change[1] === "slug") return call("write", { path: "src/slug.js", content: '"use strict";\nmodule.exports = { slug: (text) => String(text) };\n' });
+		return call("write", { path: `src/${change[1]}.js`, content: readFileSync(join(here, "..", "..", "examples", "delegation", "solution", "src", `${change[1]}.js`), "utf8") });
+	}
+	// An agent with the one-word task of the stages "agents" and "single".
+	const word = lastUser.match(/Answer with the one word ([\w-]+)\./);
+	if (word) return say(word[1]);
 	const marker = (sys.match(/HARNESS-PROFILE=([\w.\-]+)/) ?? [])[1] ?? null;
 	// One model family of the mock gives its reasoning in a separate field, as reasoning models do.
 	return say(`answer from ${body.model} (profile=${marker})`, upstream.startsWith("moonshotai/") ? { reasoning_content: "(mock reasoning)" } : {});
@@ -131,14 +163,21 @@ createServer((req, res) => {
 			const { messages: _m, tools: _t, ...params } = body;
 			appendFileSync(LOG, `${JSON.stringify({ t: Date.now(), model: body.model, auth: req.headers.authorization ?? null, marker, role, promptLine, sysChars: sys.length, toolChars: JSON.stringify(body.tools ?? []).length, tools, nMessages: msgs.length, hasToolResult, lastUser: lastUser.slice(0, 80), lastTool, subagentPrompt: /You are a subagent/.test(sys), userProfileText: /USER-PROFILE-TEXT/.test(sys), skillListed: /hexaharness/i.test(sys), params })}\n`);
 			const upstream = mapping()[body.model] ?? body.model; // a real endpoint can report the underlying model here
+			// refuse-models.json: the endpoint does not serve this id, as a proxy does for an id that it does not route.
+			const refusedIds = optional("refuse-models.json");
+			if (Array.isArray(refusedIds) && refusedIds.includes(body.model)) {
+				res.writeHead(404, { "content-type": "application/json" });
+				return res.end(JSON.stringify({ error: { message: `The model \`${body.model}\` does not exist.`, type: "NotFoundError", code: 404 } }));
+			}
 			// EVAL-ERROR: the endpoint refuses the request, as it does for a request field that it does not take.
 			if (/EVAL-ERROR/.test(lastUser)) {
 				res.writeHead(400, { "content-type": "application/json" });
 				return res.end(JSON.stringify({ error: { message: "EVAL-ERROR refused by the mock", type: "invalid_request_error" } }));
 			}
-			const reply = script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, msgs, upstream });
+			const reply = script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, lastTool, msgs, upstream });
 			// EVAL-SLOW: the reply comes after 30 s, so that the evaluation runner reaches its time limit.
-			if (/EVAL-SLOW(?!-)/.test(lastUser)) {
+			// delegation-slow: the same for the one-word task of the delegation testbench.
+			if (/EVAL-SLOW(?!-)/.test(lastUser) || (existsSync(join(state, "delegation-slow")) && /Answer with the one word/.test(lastUser))) {
 				const timer = setTimeout(() => sendReply(res, body, reply, upstream), 30000);
 				res.on("close", () => clearTimeout(timer));
 				return;

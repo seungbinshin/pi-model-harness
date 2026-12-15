@@ -1,7 +1,16 @@
 // The pure parts of the delegation testbench (scripts/delegation.mjs): agent definitions, the records of a pi run,
 // the model-harness log, and the verdict of each check. No function here starts a process or reads a file.
 
-const firstLine = (text) => String(text ?? "").trim().split(/\r?\n/)[0] ?? "";
+/**
+ * The line of stderr that names the error: the first line that starts with "Error", or the last line that has text.
+ * pi can print warnings before the error.
+ * @param {string | undefined} stderr
+ * @returns {string}
+ */
+export function errorLine(stderr) {
+	const lines = String(stderr ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+	return lines.find((line) => /^error\b/i.test(line)) ?? lines.at(-1) ?? "";
+}
 /** One line, with the white space made single, and 160 characters at most. */
 const brief = (text, max = 160) => {
 	const line = String(text ?? "").replace(/\s+/g, " ").trim();
@@ -174,7 +183,7 @@ function callShape(args) {
 
 /** Why one child process of a subagent call is not good. "" when it is good. */
 function childProblem(result) {
-	if (result.exitCode !== 0) return `exit ${result.exitCode}${firstLine(result.stderr) ? `: ${brief(firstLine(result.stderr))}` : ""}`;
+	if (result.exitCode !== 0) return `exit ${result.exitCode}${errorLine(result.stderr) ? `: ${brief(errorLine(result.stderr))}` : ""}`;
 	if (result.stopReason === "error") return `the model request failed: ${brief(result.errorMessage ?? "no error message")}`;
 	if (result.stopReason === "aborted") return "the run was stopped";
 	return "";
@@ -256,7 +265,7 @@ export function describeExtensionFiles(installed, example, version) {
 	const same = (a, b) => a !== undefined && b !== undefined && a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n");
 	const differ = names.filter((name) => !same(installed[name], example[name]));
 	if (differ.length === 0) return `the files are the same as the example of pi ${version}`;
-	return `${differ.join(" and ")} is not the same as the example of pi ${version} (copy the example again after a pi update, if the change is not yours)`;
+	return `${differ.join(" and ")} ${differ.length === 1 ? "is" : "are"} not the same as the example of pi ${version} (copy the example again after a pi update, if the change is not yours)`;
 }
 
 const LIST_MODELS = 'Write a model id of "pi --list-models" in the model line.';
@@ -274,7 +283,7 @@ export function judgeAgentProbe({ agent, probe, main }) {
 	}
 	const fail = (detail) => ({ status: /** @type {"FAIL"} */ ("FAIL"), detail, otherModel: false });
 	if (probe.timedOut) return fail("pi did not start in the time limit");
-	if (probe.exit !== 0) return fail(`pi cannot start with the model "${agent.model}": ${brief(firstLine(probe.stderr)) || `exit ${probe.exit}`} ${LIST_MODELS}`);
+	if (probe.exit !== 0) return fail(`pi cannot start with the model "${agent.model}": ${brief(errorLine(probe.stderr)) || `exit ${probe.exit}`} ${LIST_MODELS}`);
 	if (/not found for provider/i.test(probe.stderr)) return fail(`pi does not know the model "${agent.model}": it sends this text to the endpoint as a model id. ${LIST_MODELS}`);
 	const apply = probe.apply;
 	if (!apply) return fail("the model-harness extension wrote no log line for this process. Make sure that the package is installed in this pi agent directory.");
@@ -313,7 +322,7 @@ export function judgeOtherModels(agents, main) {
 /** A problem of the pi process itself. "" when the process ran to its end. */
 function processProblem(run, timeoutMs) {
 	if (run.timedOut) return `no answer in ${Math.round(timeoutMs / 1000)} s (the time limit)`;
-	if (run.exit !== 0) return `pi ended with status ${run.exit}${firstLine(run.stderr) ? `: ${brief(firstLine(run.stderr))}` : ""}`;
+	if (run.exit !== 0) return `pi ended with status ${run.exit}${errorLine(run.stderr) ? `: ${brief(errorLine(run.stderr))}` : ""}`;
 	return "";
 }
 
