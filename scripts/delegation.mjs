@@ -20,11 +20,12 @@
 //   agents          the definitions in <agent dir>/agents
 //   agent <name>    pi can start with the model line of the agent; its model, profile and tools
 //   other models    one agent or more runs on a model that is not the model of the main session
+//   fanout prompt   the prompt template of the stage "parallel": <agent dir>/prompts/fanout.md, or the example of this package
 // Stages with model requests:
 //   agents          "run <name>": each agent answers one request as a subagent process
 //   single          the main model calls one agent; the agent runs on its own model and returns a token
-//   parallel        the main model gets the prompt of examples/prompts/fanout.md for a copy of examples/delegation/project,
-//                   gives the three tasks to "worker" agents in one parallel call, and the tests of the project pass
+//   parallel        the main model gets the fanout prompt for a copy of examples/delegation/project, gives the three tasks
+//                   to "worker" agents in one parallel call, and the tests of the project pass
 // The files of the run stay in the work directory: the JSON records of each pi run, the log, and the project copy.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -241,6 +242,11 @@ async function main(args) {
 		const others = judgeOtherModels(agents.map((a) => ({ name: a.name, ...(/** @type {ReturnType<typeof judgeAgentProbe>} */ (verdicts.get(a.name))) })), mainModel);
 		line(others.status, "other models", others.detail);
 	}
+	// The template of the stage "parallel": the copy in the agent directory (the command /fanout of pi), or the example of this package.
+	const ownTemplate = join(agentDir, "prompts", "fanout.md");
+	const template = existsSync(ownTemplate) ? ownTemplate : join(root, "examples", "prompts", "fanout.md");
+	if (template === ownTemplate) line("ok", "fanout prompt", ownTemplate);
+	else line("warn", "fanout prompt", `not in ${dirname(ownTemplate)}: pi has no command /fanout. The stage parallel uses examples/prompts/fanout.md of this package.`);
 	if (options.static) return end("No model request was sent.");
 
 	// --- Stages with model requests ---
@@ -303,7 +309,7 @@ async function main(args) {
 			const source = join(root, "examples", "delegation", "project");
 			const project = join(work, "project");
 			cpSync(source, project, { recursive: true });
-			const prompt = fanoutPrompt(readFileSync(join(root, "examples", "prompts", "fanout.md"), "utf8"), GOAL);
+			const prompt = fanoutPrompt(readFileSync(template, "utf8"), GOAL);
 			newLog();
 			const done = await run({ args: ["-p", "--mode", "json", "--no-session", ...mainArgs], cwd: project, role: "main", prompt, events: "parallel.jsonl" });
 			// A changed test must not pass a task: the test files of the repository are put back before they run.

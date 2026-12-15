@@ -1278,8 +1278,9 @@ const agentText = (name, modelLine, tools = "") => `---\nname: ${name}\ndescript
 /**
  * An agent directory as the README sets it up: the package, a default model, agent definitions and pi's subagent example.
  * agents: file name -> text. The default is the example agents of this repository; their model ids are ids of the test endpoint.
+ * prompt: the text of prompts/fanout.md. The default is the example template of this repository.
  */
-function makeDelegationAgent(name, { agents = exampleAgents, extension = true, defaultModel = "big-latest", config = baseConfig } = {}) {
+function makeDelegationAgent(name, { agents = exampleAgents, extension = true, defaultModel = "big-latest", config = baseConfig, prompt = readFileSync(join(root, "examples", "prompts", "fanout.md"), "utf8") } = {}) {
 	const dir = makeAgent(name, { config, aliases: readFileSync(join(fixture, "model-harness", "aliases.json")) });
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ packages: [root], ...(defaultModel ? { defaultProvider: "internal", defaultModel } : {}) }));
 	if (agents) {
@@ -1289,6 +1290,10 @@ function makeDelegationAgent(name, { agents = exampleAgents, extension = true, d
 	if (extension) {
 		mkdirSync(join(dir, "extensions", "subagent"), { recursive: true });
 		for (const f of ["index.ts", "agents.ts"]) cpSync(join(exampleDir, f), join(dir, "extensions", "subagent", f));
+	}
+	if (prompt) {
+		mkdirSync(join(dir, "prompts"));
+		writeFileSync(join(dir, "prompts", "fanout.md"), prompt);
 	}
 	return dir;
 }
@@ -1307,7 +1312,7 @@ test("M1", () => {
 	if (!hasSubagent) return check("M1", "delegation testbench, static part: a correct setup passes with no model request", null, NO_SUBAGENT);
 	reset();
 	const run = delegation(["--static"], makeDelegationAgent("agent-delegation-ok"));
-	const names = ["main session", "subagent tool", "agents", "agent scout", "agent vision", "agent worker", "other models"];
+	const names = ["main session", "subagent tool", "agents", "agent scout", "agent vision", "agent worker", "other models", "fanout prompt"];
 	const notOk = benchLines(run.out, names).map((line, i) => (line.startsWith("ok ") ? "" : line || names[i])).filter(Boolean);
 	const main = benchLine(run.out, "main session");
 	const worker = benchLine(run.out, "agent worker");
@@ -1318,7 +1323,7 @@ test("M1", () => {
 			&& worker.includes("internal/llm-latest (deepseek-ai/DeepSeek-V4.1-Flash-1017), profile deepseek-v4.1-flash-1017")
 			&& benchLine(run.out, "agent scout").includes("tools read,grep,find,ls")
 			&& benchLine(run.out, "subagent tool").includes(`the same as the example of pi ${piPackage.version}`)
-			&& benchLine(run.out, "other models").includes("3 of 3 agents"),
+			&& benchLine(run.out, "other models").includes("3 of 3 agents") && benchLine(run.out, "fanout prompt").includes(join("prompts", "fanout.md")),
 		`exit=${run.status} notOk=${JSON.stringify(notOk)} chatRequests=${requests().length} leaked=${JSON.stringify(leaked)} main=${JSON.stringify(main)} worker=${JSON.stringify(worker)} ${run.all.trim().split("\n").at(-1)}`);
 });
 
@@ -1345,6 +1350,9 @@ test("M2", () => {
 	const badMain = delegation(["--static", "--main", "internal/nope-latest"], makeDelegationAgent("agent-delegation-bad-main"));
 	const noProfile = delegation(["--static", "--main", "internal/mystery-latest"], makeDelegationAgent("agent-delegation-no-profile"));
 	const noProfileLine = benchLine(noProfile.out, "main session");
+	// f. The prompt template is not in the agent directory: a warning. The stage "parallel" uses the example of the package.
+	const noPrompt = delegation(["--static"], makeDelegationAgent("agent-delegation-no-prompt", { prompt: "" }));
+	const noPromptLine = benchLine(noPrompt.out, "fanout prompt");
 	const pass = noTool.status === 1 && toolLine.startsWith("FAIL") && toolLine.includes("no tool with the name subagent") && benchLine(noTool.out, "main session").startsWith("ok ")
 		&& badModels.status === 1 && vision.startsWith("FAIL") && vision.includes('pi does not know the model "internal/nope-latest"') && worker.startsWith("FAIL") && worker.includes('pi cannot start with the model "claude-sonnet-4-5"')
 		&& plain.startsWith("warn") && plain.includes("no model line") && scout.startsWith("ok ") && others.startsWith("ok ") && others.includes("1 of 3 agents") && longName.startsWith("warn") && badModels.out.includes("notes.md") && badModels.out.includes("no front matter")
@@ -1352,11 +1360,12 @@ test("M2", () => {
 		&& noAgents.status === 1 && benchLine(noAgents.out, "agents").startsWith("FAIL")
 		&& badMain.status === 1 && benchLine(badMain.out, "main session").startsWith("FAIL") && benchLine(badMain.out, "main session").includes("internal/nope-latest")
 		&& noProfile.status === 0 && noProfileLine.startsWith("warn") && noProfileLine.includes("internal/mystery-latest") && noProfileLine.includes("no profile matches this model") && noProfile.out.includes("All checks passed (1 warning).")
+		&& noPrompt.status === 0 && noPromptLine.startsWith("warn") && noPromptLine.includes("examples/prompts/fanout.md")
 		&& requests().length === 0;
 	check("M2", "delegation testbench, static part: no subagent tool, a model id that pi does not know, one model for every agent, no agents and a main model that pi does not know each fail their line; a main model with no profile is a warning",
 		pass,
 		`noTool: exit=${noTool.status} ${JSON.stringify(toolLine)}; badModels: exit=${badModels.status} ${JSON.stringify([vision, worker, plain, scout, others, longName])}; oneModel: exit=${oneModel.status} ${JSON.stringify([twin, oneModelLine])}; `
-			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; chatRequests=${requests().length}`);
+			+ `noAgents: exit=${noAgents.status} ${JSON.stringify(benchLine(noAgents.out, "agents"))}; badMain: exit=${badMain.status} ${JSON.stringify(benchLine(badMain.out, "main session"))}; noProfile: exit=${noProfile.status} ${JSON.stringify(noProfileLine)}; noPrompt: exit=${noPrompt.status} ${JSON.stringify(noPromptLine)}; chatRequests=${requests().length}`);
 });
 
 /** One run of the testbench while a flag file of the mock endpoint is there. */
@@ -1441,6 +1450,10 @@ test("M5", () => {
 	const cheat = delegationWith("delegation-cheat", ["--stages", "parallel"], dir);
 	const noCall = delegationWith("delegation-no-call", ["--stages", "parallel"], dir);
 	const noWorker = delegation(["--stages", "parallel"], makeDelegationAgent("agent-delegation-no-worker", { agents: { "scout.md": exampleAgents["scout.md"] } }));
+	// The stage uses the template of the agent directory: a template that does not ask for a parallel call gives no call.
+	const ownPrompt = delegation(["--stages", "parallel"], makeDelegationAgent("agent-delegation-own-prompt", { prompt: "---\ndescription: mine\n---\nGoal: $@\n\nDo the goal.\n" }));
+	// With no template in the agent directory the stage uses the example of the package.
+	const examplePrompt = delegation(["--stages", "parallel"], makeDelegationAgent("agent-delegation-example-prompt", { prompt: "" }));
 	// A worker definition that cannot start has its own FAIL line. The stage is skipped and does not give a second failure.
 	const brokenWorker = delegation(["--stages", "parallel"], makeDelegationAgent("agent-delegation-broken-worker", { agents: { "scout.md": exampleAgents["scout.md"], "worker.md": agentText("worker", "internal/nope-latest") } }));
 	check("M5", "delegation testbench, stage parallel: the fanout prompt gives the three tasks to worker processes in one call and the tests pass; a single call, wrong code, a changed test, no call and no worker agent each fail; a worker that cannot start skips the stage",
@@ -1451,9 +1464,10 @@ test("M5", () => {
 			&& cheat.status === 1 && parallel(cheat).includes("tests 0/3")
 			&& noCall.status === 1 && parallel(noCall).includes("did not call the subagent tool: it did the work alone (tests 0/3)")
 			&& noWorker.status === 1 && parallel(noWorker).startsWith("FAIL") && parallel(noWorker).includes("no agent with the name worker")
+			&& ownPrompt.status === 1 && parallel(ownPrompt).includes("did not call the subagent tool") && examplePrompt.status === 0 && parallel(examplePrompt).startsWith("ok ")
 			&& brokenWorker.status === 1 && parallel(brokenWorker).startsWith("skip") && parallel(brokenWorker).includes("the agent worker cannot start") && brokenWorker.out.includes("1 check failed: agent worker."),
 		`good: exit=${good.status} ${JSON.stringify(parallel(good))} workerRequests=${workers.length} solved=${solved} untouched=${untouched}; singleCalls: ${JSON.stringify(parallel(singleCalls))}; wrongCode: ${JSON.stringify(parallel(wrongCode))}; `
-			+ `cheat: ${JSON.stringify(parallel(cheat))}; noCall: ${JSON.stringify(parallel(noCall))}; noWorker: ${JSON.stringify(parallel(noWorker))}; brokenWorker: ${JSON.stringify(parallel(brokenWorker))}`);
+			+ `cheat: ${JSON.stringify(parallel(cheat))}; noCall: ${JSON.stringify(parallel(noCall))}; noWorker: ${JSON.stringify(parallel(noWorker))}; brokenWorker: ${JSON.stringify(parallel(brokenWorker))}; ownPrompt: ${JSON.stringify(parallel(ownPrompt))}; examplePrompt: ${JSON.stringify(parallel(examplePrompt))}`);
 });
 
 test("M6", () => {

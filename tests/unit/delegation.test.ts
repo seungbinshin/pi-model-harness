@@ -41,7 +41,7 @@ test("parseAgent: quotes, a comment, a list in brackets, a list on lines, CRLF a
 	assert.deepEqual(parseAgent("---\nname: a\ndescription: d\ntools: [read, 'bash']\n---\n").tools, ["read", "bash"]);
 	assert.deepEqual(parseAgent("---\nname: a\ndescription: d\ntools:\n  - read\n  - ls\nmodel: m\n---\n").tools, ["read", "ls"]);
 	assert.equal(parseAgent("---\nname: a\ndescription: d\ntools:\n  - read\n  - ls\nmodel: m\n---\n").model, "m");
-	assert.equal(parseAgent("﻿---\r\nname: a\r\ndescription: d\r\nmodel: m\r\n---\r\nBody\r\n").model, "m");
+	assert.equal(parseAgent("\uFEFF---\r\nname: a\r\ndescription: d\r\nmodel: m\r\n---\r\nBody\r\n").model, "m");
 	// A "#" in a value with no space before it is part of the value.
 	assert.equal(parseAgent("---\nname: a\ndescription: issue#12\n---\n").description, "issue#12");
 });
@@ -68,6 +68,11 @@ test("probeArgs and childArgs: the options that pi's subagent example gives to t
 test("fanoutPrompt: the front matter is removed and the goal replaces $@ and $ARGUMENTS", () => {
 	assert.equal(fanoutPrompt('---\ndescription: Split\nargument-hint: "<goal>"\n---\nGoal: $@\n\nAgain: $ARGUMENTS\n', "Do the tasks."), "Goal: Do the tasks.\n\nAgain: Do the tasks.\n");
 	assert.equal(fanoutPrompt("Goal: $@\n", "x $& y"), "Goal: x $& y\n");
+});
+
+test("fanoutPrompt: a template with no place for the goal gets the goal at its end", () => {
+	assert.equal(fanoutPrompt("---\ndescription: d\n---\nUse worker agents.\n", "Do the tasks."), "Use worker agents.\n\nDo the tasks.\n");
+	assert.equal(fanoutPrompt("Use worker agents.", "Do the tasks."), "Use worker agents.\n\nDo the tasks.\n");
 });
 
 // --- readLog ---

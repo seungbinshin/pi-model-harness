@@ -33,7 +33,7 @@ export const modelKey = (name) => String(name).toLowerCase().replace(/^.*\//, ""
 
 /** The front matter lines and the text after them. undefined when the text has no front matter; body undefined when it has no end line. */
 function splitFrontMatter(text) {
-	const clean = String(text).replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+	const clean = String(text).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 	if (!clean.startsWith("---\n")) return undefined;
 	const lines = clean.split("\n");
 	const end = lines.indexOf("---", 1);
@@ -123,13 +123,15 @@ export function childArgs(agent, { task, promptFile, mainModel }) {
 
 /**
  * The prompt that a pi prompt template gives for one goal: the front matter is removed, and the goal replaces $@ and $ARGUMENTS.
- * @param {string} template the text of examples/prompts/fanout.md
+ * A template with no place for the goal gets the goal at its end.
+ * @param {string} template the text of a prompt template, for example examples/prompts/fanout.md
  * @param {string} goal
  * @returns {string}
  */
 export function fanoutPrompt(template, goal) {
 	const parts = splitFrontMatter(template);
-	const body = parts?.body ?? String(template).replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+	const body = parts?.body ?? String(template).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+	if (!/\$@|\$ARGUMENTS/.test(body)) return `${body.trimEnd()}\n\n${goal}\n`;
 	return body.replace(/\$@|\$ARGUMENTS/g, () => goal);
 }
 
