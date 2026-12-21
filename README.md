@@ -52,7 +52,7 @@ pi 코딩 에이전트(`@earendil-works/pi-coding-agent`)용 확장이다.
 | 별칭 변경 추적 | 별칭의 대상이 바뀌면 새 프로필을 적용한다. 시작할 때와 세션 중에 모두 확인한다 |
 | 서브에이전트 | pi 프로세스마다 자기 모델의 프로필을 적용한다. 메인과 서브에이전트의 모델이 달라도 된다 |
 | 배포 한계 반영 | 엔드포인트의 컨텍스트 한계를 읽는다. 엔드포인트가 거부하는 요청 필드를 뺀다 |
-| 응답 복구 | 도구 호출이 텍스트로 온 응답과 빈 응답에 다시 요청한다. 횟수 한도가 있다 |
+| 응답 복구 | 도구 호출이 텍스트로 온 응답과 빈 응답에 다시 요청한다. 횟수를 다 쓰면 실패를 알린다 |
 | 턴 예산 | 검증을 반복하는 모델을 소프트 한도와 하드 한도로 멈춘다 |
 | `parallel_execute` | 병렬 도구 호출이 불안정한 모델용 도구. 도구 호출 1개로 여러 호출을 동시에 실행한다 |
 | 설정 점검 | `config.json`, `aliases.json`, 프로필 파일, 프롬프트 파일의 오류를 시작할 때 찾아서 보여준다 |
@@ -152,13 +152,14 @@ npm test
 기대 결과:
 
 ```
-# pass 191
-# fail 0
-pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v22.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
+ℹ pass 206
+ℹ fail 0
+pi 1.8.0 (node <pi 패키지>/dist/bundle/cli.js), node v24.x, <플랫폼>, mock endpoint http://127.0.0.1:<포트>/v1
 ...
-72 passed, 0 failed, 1 skipped
+78 passed, 0 failed, 1 skipped
 ```
 
+Node.js 22에서 단위 테스트 요약은 `# pass 206`, `# fail 0`처럼 표시될 수 있다.
 `T6`은 HexaHarness 경로가 있어야 실행된다([테스트](#테스트) 참조). 이 단계가 통과하면 pi와 확장의 조합은 정상이다.
 실패하면 출력 전체를 보관한다. 첫 줄들이 원인을 말한다: pi를 시작한 방법, 모의 엔드포인트가 시작하지 못한 이유.
 
@@ -203,8 +204,8 @@ ok    pi            1.8.0 (node <pi 패키지>/dist/bundle/cli.js)
 ok    bash          bash: GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)
 ok    config.json   <pi 에이전트 폴더>/model-harness/config.json
 skip  aliases.json  no file. It is necessary only for a served id whose model name the endpoint does not give.
-ok    profiles      8 profiles: the bundled profiles
-ok    endpoint      the model list has 12 served ids
+ok    profiles      9 profiles: the bundled profiles
+ok    endpoint      the model list has 13 served ids
 ok    Python        Python 3.13.18 (python3). Only HexaHarness needs Python.
 
 All required checks passed.
@@ -325,7 +326,7 @@ pi가 저장소의 `skills/hexaharness`를 스킬로 읽는다. 설치한 다음
 HEXA_SKILL_DIR=~/.pi/agent/git/github.com/seungbinshin/hexaharness/skills/hexaharness npm test
 ```
 
-기대 결과: `73 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
+기대 결과: `79 passed, 0 failed, 0 skipped`. 이 검사는 bash에 `python3` 명령이 있어야 한다.
 
 폐쇄망에서는 HexaHarness의 첫 실행에 Python 3.12 이상과 패키지 색인 미러가 필요하다. 실제 모델로만 할 수 있는 확인도 1개 있다: `change` 작업 1개를 `complete`까지 끝낸다. 자세한 내용은 [docs/hexaharness.md](docs/hexaharness.md)에 있다.
 
@@ -405,7 +406,7 @@ Windows에서 알아둘 것:
 - 검사 실행기나 환경 점검이 pi 패키지를 찾지 못하면 `PI_PACKAGE_DIR`을 준다: `$env:PI_PACKAGE_DIR = Join-Path (npm root -g) "@earendil-works\pi-coding-agent"`.
 - 환경 점검의 `bash` 줄은 pi와 같은 순서로 Git Bash를 찾는다. 다른 곳에 있으면 경로를 준다: `npm run doctor -- --shell "<bash.exe 경로>"`.
 - 검사 `T3d`, `T4a`, `T4b`, `T4c`, `T4d`, `T4f`, `T4g`, `T7`은 pi의 `bash` 도구를 쓴다. Git Bash가 없으면 실패한다.
-- 검사 `E1`, `E2`, `E3`과 평가 실행기는 과제의 `.sh` 파일을 Git Bash로 실행한다. `.gitattributes`가 `.sh` 파일을 LF 줄 끝으로 받게 한다.
+- 검사 `E1`, `E2`, `E3`, `E3b`와 평가 실행기는 과제의 `.sh` 파일을 Git Bash로 실행한다. `.gitattributes`가 `.sh` 파일을 LF 줄 끝으로 받게 한다.
 - `T6`은 `HEXA_SKILL_DIR`을 줄 때만 실행된다. bash에 `python3` 명령이 없으면 주지 않는다.
 - 위임 테스트벤치(`scripts/delegation.mjs`)는 bash를 쓰지 않는다. `parallel` 단계에서 `worker`가 실행하는 확인 명령은 pi의 `bash` 도구를 쓴다.
 
@@ -450,8 +451,20 @@ L0  순정 pi                에이전트 루프, 도구, 세션, 서브에이�
 | `before_agent_start` | 프로필의 `prompt`를 시스템 프롬프트의 `model_harness` 섹션에 넣는다. 횟수를 0으로 되돌린다. 도구 기록이 바뀌었으면 세션에 쓴다 |
 | `before_provider_request` | 프로필의 `request` 필드를 요청에 합친다. `dropRequestFields`의 필드를 뺀다 |
 | `provider_stream_event` | 응답의 `model` 이름을 본다. 프로필이 다른 모델로 바뀌었으면 다음 실행부터 새 프로필을 쓴다 |
-| `turn_end` | 응답 복구. 소프트 턴 한도 |
+| `message_end` | 복구할 수 없는 응답을 pi가 저장하기 전에 오류로 표시한다 |
+| `turn_end` | 복구 요청과 소프트 턴 한도를 처리한다. 복구 한도에 도달하면 원인을 기록한다 |
+| `agent_settled` | pi 자체 재시도까지 끝난 뒤에도 복구가 완료되지 않았으면 오류 또는 중단을 기록한다 |
 | `tool_call` | 하드 턴 한도. 한도를 넘으면 도구 호출을 막고 실행을 끝낸다 |
+
+### 응답 복구와 최종 실패
+
+사용자 입력마다 빈 응답(`emptyResponse`)과 텍스트로 온 도구 호출(`toolCallAsText`)의 재시도 횟수를 따로 센다. 설정이 없거나 0이면 해당 유형으로 복구를 시작하지 않는다. 구조화된 도구 호출이나 도구 결과가 있으면 같은 호출을 다시 요청하지 않는다. 텍스트로 받은 인자를 직접 실행하지 않는다.
+
+예를 들어 1217 프로필에서 빈 응답이 오면 한 번 더 요청한다. 다시 빈 응답이 오면 `repair_empty_response` 1건과 `repair_failed` 1건이 남는다. 재시도 중 유형이 바뀌면 새 유형의 남은 횟수를 쓴다. 그 횟수가 0이거나 `hardTurns`에 닿았으면 더 요청하지 않는다.
+
+- `pi -p`는 복구 한도를 소진하면 종료 코드 1과 `HARNESS-REPAIR-FAILED:`로 시작하는 진단을 남긴다. 마지막 턴에 도구는 실행되지 않았다. 이전 턴의 작업은 남아 있으므로 재실행 전에 변경 내용을 확인한다.
+- `--mode json`과 RPC에서는 마지막 assistant의 `stopReason`이 `error`이고 `errorMessage`에 같은 진단이 있다. pi 1.8.0의 JSON 모드는 종료 코드가 0일 수 있으므로 마지막 `turn_end`를 확인한다. pi의 `subagent` 예제도 이 오류를 부모에게 전달한다.
+- 서버 오류, 실행 중단, 출력 잘림(`length`)은 pi의 원래 종료 사유와 자체 복구 절차를 유지한다. pi가 자체 재시도에서 정상 응답을 받으면 최종 복구 실패를 기록하지 않는다.
 
 ### 기본 도구
 
@@ -564,6 +577,14 @@ pi는 출력 한도(`max_tokens`)를 요청마다 컨텍스트 창에 맞춰 줄
 
 엔드포인트가 모델 이름을 알려주면 이 파일은 필요 없다. 엔드포인트의 이름이 프로필과 맞지 않을 때는 이 파일이 결정한다.
 
+예를 들어 `deepseek-1217`이 실제 서빙 id이고 엔드포인트가 모델 이름을 주지 않으면 다음 항목을 `aliases.json`에 넣는다. [예제](examples/aliases.example.json)의 id는 배포에 맞게 바꾼다. 파일에 쓴 id는 pi 모델 목록에 그대로 추가된다.
+
+```json
+{ "deepseek-1217": "DeepSeek-V4.1-Flash-1217" }
+```
+
+`deepseek-ai/DeepSeek-V4.1-Flash-1217`과 `deepseek v4.1 flash 1217`은 모두 `deepseek-v4.1-flash-1217`에 맞는다. 버전이 없는 `DeepSeek-V4.1-Flash`는 기존 1017 프로필을 유지한다. 서버가 버전 없는 이름을 `root`로 주면 그 이름이 별칭보다 우선한다. `/harness`에서 최종 프로필을 확인한다.
+
 ### 프로필
 
 | 필드 | 내용 |
@@ -608,13 +629,14 @@ cp profiles/prompts/kimi-k3.1-pro.md ~/.pi/agent/model-harness/profiles/prompts/
 
 ## 번들 프로필
 
-**이 값은 공개 자료에서 가져온 시작값이다. 사내 모델로 측정한 값이 아니다.** 근거는 각 파일의 `notes`에 있다.
+**번들 설정은 시작값이다. 사내 모델에서 측정한 값은 없다.** 근거는 각 파일의 `notes`에 있다.
 프롬프트의 글은 `profiles/prompts/<프로필 id>.md`에 있다.
 
 | 프로필 | `match` | 모델 필드 | 프롬프트의 요지 | 요청, 도구 | 턴 예산 (소프트/하드) | 복구 (텍스트/빈 응답) |
 |---|---|---|---|---|---|---|
 | `kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1` | 컨텍스트 1,048,576. 글과 이미지. temperature 1.0, top_p 0.95. thinking `high` | 목표, 한계, 완료 확인으로 일한다. 단계는 모델이 정한다 | 없음 | 없음 | 1 / 2 |
 | `deepseek-v4.1-flash-1017` | `deepseek-v4.1-flash-1017`, `deepseek-v4.1-flash` | 컨텍스트 1,000,000. 글. temperature 1.0, top_p 0.95. thinking `high` | 응답 1개에 도구 호출 1개. 독립된 호출은 `parallel_execute`로 묶는다. 완료 확인이 통과하면 멈춘다 | `parallel_tool_calls: false`. `parallel_execute` 켬 | 15 / 40 | 1 / 1 |
+| `deepseek-v4.1-flash-1217` | `deepseek-v4.1-flash-1217` | 1017의 시작값을 복사했다. 실제 배포 한도는 확인이 필요하다 | 1017과 같은 내용의 별도 프롬프트 | `parallel_tool_calls: false`. `parallel_execute` 켬 | 15 / 40 | 1 / 1 |
 | `qwen3.6-35b-a3b` | `qwen3.6-35b-a3b` | 컨텍스트 262,144. 글과 이미지. temperature 0.6, top_p 0.95, top_k 20. thinking `low`. `thinkingFormat: qwen-chat-template` | 한 번에 한 단계. 읽은 다음 고친다. 작게 고친다. 도구 호출을 글로 쓰지 않는다 | `tool_choice: auto`. `subagent` 도구 끔 | 10 / 25 | 2 / 1 |
 | `qwen4-35b-a3b` | `qwen4-35b-a3b` | 컨텍스트 1,048,576. 글과 이미지. temperature 1.0, top_p 0.95, top_k 20. thinking `high` | Qwen3.6 프로필과 같다 | `tool_choice: auto` | 10 / 25 | 2 / 1 |
 | `ergo` | `ergo` | 컨텍스트 1,048,576. 글. temperature 1.0, top_p 0.99 | 없음 | 없음 | 없음 | 1 / 1 |
@@ -627,7 +649,8 @@ cp profiles/prompts/kimi-k3.1-pro.md ~/.pi/agent/model-harness/profiles/prompts/
 값을 정한 이유:
 
 - **Kimi K3.1-Pro**: 이전 세대 모델이 pi에서 행동도 글도 없는 응답을 자주 냈다는 보고가 있다. 그래서 빈 응답 복구를 2회로 켰다. 프롬프트는 단계 목록 대신 목표, 한계, 완료 확인을 준다.
-- **DeepSeek-V4.1-Flash**: 병렬 도구 호출이 불안정하다는 보고가 있다. 그래서 `parallel_tool_calls`를 끄고 `parallel_execute`를 준다. 검증을 멈추지 않는다는 보고가 있다. 그래서 턴 예산을 둔다.
+- **DeepSeek-V4.1-Flash-1017**: 병렬 도구 호출이 불안정하다는 보고가 있다. 그래서 `parallel_tool_calls`를 끄고 `parallel_execute`를 준다. 검증을 멈추지 않는다는 보고가 있다. 그래서 턴 예산을 둔다.
+- **DeepSeek-V4.1-Flash-1217**은 1017과 독립적으로 조정한다. `npm run probe`로 한도와 도구 호출 형식을 확인하고 [프로필 평가](docs/evaluation.md)로 시작값을 검증한다.
 - **Qwen3.6-35B-A3B**: 긴 실행에서 도구 호출 형식이 깨지고 추론이 반복된다는 보고가 있다. 그래서 텍스트 복구 2회, 짧은 턴 예산, 작은 도구 집합을 쓴다. 이 모델에는 오케스트레이터 역할을 주지 않는다.
 - **Qwen4-35B-A3B, Ergo**: 2026년 12월에 나온 모델이다. 에이전트 사용 보고가 거의 없다. 모델 카드의 값만 넣었다. 주 역할을 주기 전에 평가한다.
 
@@ -644,16 +667,18 @@ cp profiles/prompts/kimi-k3.1-pro.md ~/.pi/agent/model-harness/profiles/prompts/
 | `drift` | `served`, `was`, `now`, `profile` | 세션 중에 별칭의 대상이 바뀌었다 |
 | `repair_tool_call_as_text` | `repairs` | 텍스트로 온 도구 호출에 다시 요청했다 |
 | `repair_empty_response` | `repairs` | 빈 응답에 다시 요청했다 |
+| `repair_failed` | `profile`, `kind`, `reason`, `repairs`, `turns` | 최종 실패 유형과 해당 유형의 재시도 수. 원인은 `exhausted`(남은 횟수 없음), `hard_limit`(턴 한도), `error`(복구 미완료), `aborted`(사용자 중단) |
 | `budget_soft` | `turns` | 소프트 턴 한도에 닿았다 |
 | `budget_hard` | `turns` | 하드 턴 한도에 닿아 도구 호출을 막았다 |
 | `parallel_execute` | `calls`, `errors`, `ms` | `parallel_execute` 실행 |
 
 로그에는 프롬프트, 코드, 도구 출력이 없다. 모델 id, 프로필 id, 도구 이름, 횟수만 있다.
 
-모델별 측정에 쓸 수 있다. 예: 모델별 복구 횟수.
+복구 요청 수와 최종 실패 수를 따로 확인한다.
 
 ```bash
-grep -c '"event":"repair_' ~/.pi/agent/model-harness/harness.log
+grep -Ec '"event":"repair_(empty_response|tool_call_as_text)"' ~/.pi/agent/model-harness/harness.log
+grep -c '"event":"repair_failed"' ~/.pi/agent/model-harness/harness.log
 ```
 
 ## 서브에이전트
@@ -732,6 +757,7 @@ node eval/report.mjs eval/results                                # 표와 채택
 - 실행마다 기록 1개를 `eval/results/`에 쓴다. 기록에는 수치만 있다. 프롬프트와 도구 출력은 없다.
 - 채택 규칙: 성공률이 기준선보다 낮지 않고, 토큰 중앙값 또는 턴 중앙값이 낮다. 다음 항목은 앞에서 채택한 변형을 기준선으로 비교한다(`--baseline`).
 - 모델 요청이 오류로 끝난 실행(엔드포인트의 요청 한도, 받지 않는 요청 필드)은 기록의 `errorTurns`와 보고서의 `Error runs` 열에 나온다. 이런 실행이 있으면 판정하지 않는다.
+- 복구 실패는 `repairFailures`와 `Repair failures` 열에 나온다. 기준선이나 변형에 실패가 있으면 `check.sh` 점수는 그대로 두고 채택 판정을 보류한다.
 - 같은 날 같은 모델과 변형으로 다시 실행하면 과제마다 이전 기록을 바꾼다.
 - 채택한 값은 [docs/profile-decisions.md](docs/profile-decisions.md)에 쓴다.
 - `setup.sh`와 `check.sh`는 bash로 실행한다. Windows에서는 Git Bash를 쓴다. 찾지 못하면 `--shell`로 경로를 준다.
@@ -758,7 +784,7 @@ node eval/report.mjs eval/results --baseline default
 ## 테스트
 
 ```bash
-npm test                    # 단위 테스트 191개 + 통합 검사 73개
+npm test                    # 단위 테스트 206개 + 통합 검사 79개
 node tests/run.mjs T2 T5c   # 검사 일부만 실행
 node tests/mutation.mjs     # 검사를 검사한다
 npm run lint                # 구문 검사
@@ -798,13 +824,14 @@ npm run lint                # 구문 검사
 | T5b, T5d | 모델 목록이 없는 경우와 느린 경우: `aliases.json`으로 계속하고 원인을 남김 |
 | T5e | 프로필이 없는 모델은 pi 기본 동작. UI가 없으면 stderr에 경고 1줄 |
 | T5f, T5g | `aliases.json`에만 있는 id 등록. 엔드포인트 이름이 프로필과 맞지 않으면 `aliases.json`이 결정 |
+| T5h | 복구 중 별칭이 1217로 바뀌어도 같은 실행에서 요청 필드가 섞이지 않음. 다음 입력부터 새 프로필 적용 |
 | T6 | `HEXAHARNESS_PROFILE`이 메인과 서브에이전트에서 모델을 따라감 |
-| T7, T7b | 텍스트로 온 도구 호출 복구. 복구 횟수 한도 |
+| T7, T7b, T7c | 텍스트 도구 호출 복구와 한도 소진. CLI와 부모 에이전트가 실패를 감지함 |
 | T8 | 서브에이전트에는 `subagent` 도구와 HexaHarness 스킬이 없음 |
 | T9, T19 | 복원한 세션에 프로필 적용. 같은 프로세스의 새 세션에서 역할과 도구가 유지됨 |
 | T9b, T9c, T9d | 이어간 세션(`--continue`)에서 다른 모델이 자기 프로필의 도구를 받음. pi가 다시 켠 확장 도구(pi의 `reload-runtime.ts` 예제의 `reload_runtime`)가 있어도 같음. 명령줄 도구 플래그가 세션 기록보다 우선 |
 | T19b, T19c | `/reload` 뒤와 트리 이동 뒤에 앞 프로필이 바꾼 도구가 남지 않음. 트리 이동 뒤에도 사람이 고른 thinking level이 남음. `T19b`는 `reload-runtime.ts` 예제를, `T19c`는 검사용 명령(`tests/fixtures/extensions/tree-back.ts`)을 쓴다 |
-| T10 | 빈 응답 복구 |
+| T10, T10b, T10c, T10d | 빈 응답 복구, 1217의 한도 소진, 서버 거절, 턴 한도, 출력 잘림 |
 | T11 | `/harness` 출력 |
 | T12, T17 | `config.json`이 없는 경우. 오류가 있는 경우 |
 | T13 | 임베딩과 리랭커는 pi 모델 목록에 없음 |
@@ -817,6 +844,7 @@ npm run lint                # 구문 검사
 | T24b | `/harness`가 설정한 평가용 환경 변수를 보여줌. `MODEL_HARNESS_BASELINE`이 `MODEL_HARNESS_PROFILES_DIR`보다 우선 |
 | E1, E2 | 평가 실행기가 모든 실행을 기록하고 보고서의 모든 열에 값이 있음. 변형 폴더가 적용되고 보고서가 기준선과 비교해서 판정함 |
 | E3 | 제한 시간을 넘은 pi 실행, 실패한 `setup.sh`, 엔드포인트가 거부한 모델 요청을 기록하고 다음 실행을 계속함. 멈춘 pi의 bash 명령이 남지 않음. 다시 실행하면 과제의 이전 기록을 바꿈. 과제 폴더 경로에 공백이 있음 |
+| E3b | 결과물 검사가 통과해도 보고서가 응답 복구 실패를 누락하거나 중복 집계하지 않음 |
 | E4 | `check.sh`가 쓴 점수가 기록과 보고서의 `Score` 열에 나옴. `--tasks`의 `s-*`가 과제를 고름. 맞는 과제가 없으면 멈춤 |
 | E5 | `--keep-artifacts`: `artifacts.txt`의 파일을 복사함. 다시 실행하면 이전 것을 지움. 옵션이 없으면 복사하지 않음. 작업 폴더를 벗어나는 경로는 거부 |
 | V1, V2 | 과제 묶음 검증: 올바른 과제는 `ok`(풀이 형식 3가지), 프로그램이 없는 과제는 `no tool`, 결함마다 `FAIL`과 이유. 고른 과제가 모두 `ok`면 종료 코드 0, 사용법 문제는 2 |
@@ -832,24 +860,24 @@ npm run lint                # 구문 검사
 | M6 | 위임 테스트벤치: 옵션 없이 모든 단계가 실행되고 통과함. 사용법 오류는 종료 코드 2. 제한 시간을 넘은 실행은 `FAIL`. 엔드포인트 주소와 API 키를 출력하지 않음 |
 | M7 | 위임 테스트벤치: SIGINT를 받으면 실행 중인 pi 프로세스를 멈추고 종료 코드 130으로 끝남. Windows에서는 건너뜀 |
 
-`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 63개다.
+`tests/mutation.mjs`는 확장과 위임 테스트벤치에서 동작 하나를 지운 다음 해당 검사가 실패하는지 확인한다. 항목은 66개다.
 동작을 지워도 통과하는 검사는 그 동작을 검사하지 않는 것이다. 확장을 고칠 때 함께 실행한다.
 건너뛴 검사(`SKIP`)는 세지 않는다. 항목에 적힌 검사 중 1개 이상이 실행되고, 실행된 검사가 모두 실패하면 감지(`CAUGHT`)다.
 결과 줄은 건너뛴 검사를 적는다. 예: `T6 skipped, T3d failed`. 그래서 `HEXA_SKILL_DIR`이 없어도 모든 항목을 판정한다.
 
 ## 검증 범위
 
-검증한 환경: Linux, Node.js 22.23.5, pi 1.8.0, 모의 엔드포인트.
+0.4.0은 Linux, Node.js 24.24.0, pi 1.8.0과 모의 엔드포인트로 검증했다.
 
 | 항목 | 결과 |
 |---|---|
-| 단위 테스트 | 191개 통과 |
-| 통합 검사 | 73개 통과 (`HEXA_SKILL_DIR` 설정 시). 설정하지 않으면 72개 통과, `T6` 건너뜀 |
-| 변이 검사 | 63개 항목 모두 감지. `HEXA_SKILL_DIR`을 설정했을 때와 설정하지 않았을 때 모두 |
+| 단위 테스트 | 206개 통과 |
+| 통합 검사 | 79개 통과 (`HEXA_SKILL_DIR` 설정). 설정하지 않으면 `T6`을 건너뜀 |
+| 변이 검사 | 66개 항목 모두 감지 (`HEXA_SKILL_DIR` 설정) |
 | 타입 검사 | pi 1.8.0의 타입 정의로 `tsc --strict` 오류 0 |
 | HexaHarness | 1.1.0으로 `T6`, `T8` 실행 |
-| 벤치 팩 | 과제 29개 모두 풀이 없이 실패하고 기준 풀이로 만점 (`B1`, Python 3.13, Icarus Verilog 12). 블라인드 실행 1회: Claude Haiku 5.5가 29개 모두 통과 |
-| 디자인 과제와 비교 페이지 | 기준 페이지 5개와 `eval/compare.mjs`의 페이지를 Chrome에서 확인 |
+| 벤치 팩 | 과제 29개 모두 풀이 없이 실패하고 기준 풀이로 만점 (`B1`, Python 3.12, Icarus Verilog 11). 이전 버전의 블라인드 실행 1회에서 Claude Haiku 5.5가 29개 모두 통과 |
+| 디자인 과제와 비교 페이지 | 이전 버전에서 기준 페이지 5개와 `eval/compare.mjs`의 페이지를 Chrome에서 확인 |
 | 위임 예제와 테스트벤치 | 예제 에이전트 3개와 `/fanout` 프롬프트를 설치한 설정에서 테스트벤치의 모든 단계가 통과 (`M1`~`M7`). 모의 엔드포인트가 메인 모델, 에이전트, `worker`의 답을 냄. 데모 프로젝트는 풀이 없이 실패하고 기준 풀이로 통과 |
 
 검증하지 않은 것:
@@ -865,7 +893,7 @@ npm run lint                # 구문 검사
 ## 한계
 
 - 번들 프로필은 시작값이다. 공개 자료의 보고는 다른 배포, 다른 양자화, 다른 서버 설정에서 나온 것이다.
-- 응답 복구는 정규식으로 판단한다. `<tool_call>`, `<function=`, `<invoke `, `"arguments": {`가 글에 있으면 도구 호출로 본다. 코드를 설명하는 글에서 잘못 판단할 수 있다. 그래서 횟수 한도가 있고 기본값은 0이다.
+- 텍스트 도구 호출 판정에는 한계가 있다. 코드 블록 밖에서 줄이 `<tool_call>`, `<function=`, `<invoke `로 시작하거나 답 전체가 `name`과 객체형 `arguments`를 가진 호출 형식의 JSON이면 복구 대상이다. 호출 예시 자체만 답하면 오탐할 수 있고, 형식이 깨진 JSON은 놓칠 수 있다.
 - 턴 예산은 실행 1회(사용자 입력 1개) 안의 턴 수를 센다. 토큰이나 시간을 세지 않는다.
 - 세션 중의 별칭 변경은 엔드포인트가 응답의 `model`에 실제 모델 이름을 줄 때만 찾는다. 주지 않으면 다음 확장 로드 때 모델 목록에서 찾는다. 그것도 없으면 `aliases.json`을 손으로 고친다.
 - 모델을 자동으로 고르지 않는다. 요청마다 모델을 고르는 라우팅이 없고, 메인 모델에게 위임을 지시하는 글도 프로필에 없다. 다른 모델은 사용자가 모델을 바꾸거나 메인 모델에 위임을 요청할 때만 일한다([docs/delegation.md](docs/delegation.md)).
@@ -888,6 +916,7 @@ npm run lint                # 구문 검사
 | 상태줄이 `harness: _default`다. 또는 stderr에 `model-harness: no profile for`가 나온다 | 이름이 어느 프로필과도 맞지 않는다 | `/harness`에서 `model:` 줄을 본다. `aliases.json`에 id를 쓰거나 프로필의 `match`에 접두사를 더한다 |
 | 요청이 400으로 실패하고 메시지에 필드 이름이 있다 | 엔드포인트가 그 요청 필드를 받지 않는다 | 조사 스크립트를 실행한다. 제안 값을 `config.json`에 합친다. 또는 `dropRequestFields`에 그 필드를 쓴다 |
 | 요청이 400으로 실패하고 메시지에 `maximum context length`가 있다 | 등록된 컨텍스트 한계가 배포의 한계보다 크다 | `config.json`의 `models.<id>.contextWindow`에 배포의 한계를 쓴다 |
+| `HARNESS-REPAIR-FAILED:`가 나온다 | 남은 복구 횟수가 없거나 턴 한도에 닿았다 | `repair_failed`의 `kind`와 `reason`을 본다. 빈 응답이면 출력 한도와 서버 응답을, 텍스트 도구 호출이면 서버의 tool call parser를 확인한다 |
 | 모델이 도구를 쓰지 않고 `<tool_call>` 같은 글을 낸다 | 서버가 도구 호출을 구조화하지 않는다 | 프로필의 `repair.toolCallAsText`를 켠다. 서버의 tool call parser 설정을 요청한다 |
 | `problems`에 `model list request failed (fetch failed: ...)`가 있다 | 네트워크 또는 TLS 문제 | 괄호 안의 코드를 본다. 사설 인증서는 `NODE_EXTRA_CA_CERTS`로 지정한다. 주소와 프록시 환경 변수를 확인한다 |
 | `problems`에 `model list request failed (HTTP 401)`이 있다 | 키가 없거나 틀렸다 | `apiKey`와 환경 변수를 확인한다 |

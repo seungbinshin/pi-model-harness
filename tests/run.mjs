@@ -418,6 +418,28 @@ test("T5c", async () => {
 		`run1=${req[0]?.marker} run2=${req[1]?.marker} run3=${req[2]?.marker}`);
 });
 
+test("T5h", async () => {
+	// An alias switches during a repair. Keep the current request fields until the next input.
+	reset();
+	try {
+		await rpc("big-latest", async (s) => {
+			await s.harness(); // wait for startup with the old mapping
+			setMapping({ "big-latest": "deepseek-ai/DeepSeek-V4.1-Flash-1217" });
+			await s.prompt("EMPTY reply");
+			await s.prompt("hello");
+		});
+	} finally {
+		restoreMapping();
+	}
+	const req = requests();
+	const id = "deepseek-v4.1-flash-1217";
+	check("T5h", "a switch to 1217 keeps the repair on the old profile and applies 1217 on the next input",
+		req.length === 3 && req[1].marker === "kimi-k3.1-pro" && req[1].params.parallel_tool_calls === undefined &&
+			req[2].marker === id && req[2].promptLine === bundledPromptLine(id) && req[2].params.parallel_tool_calls === false &&
+			req[2].tools.includes("parallel_execute") && events("drift")[0]?.profile === id,
+		`profiles=${req.map((r) => r.marker)} parallel_tool_calls=${req.map((r) => r.params.parallel_tool_calls)}`);
+});
+
 test("T5d", () => {
 	reset();
 	flag("slow-models");
@@ -468,16 +490,34 @@ test("T7", () => {
 	reset();
 	print("small-latest", "MALFORMED call");
 	const req = requests();
-	const repaired = req.length === 3 && req[2].lastTool.startsWith("repaired") && req[0].params.tool_choice === "auto";
+	const repaired = events("repair_failed").length === 0 && req.length === 3 && req[2].lastTool.startsWith("repaired") && req[0].params.tool_choice === "auto";
 	reset();
 	print("big-latest", "MALFORMED call"); // this profile in the fixture has no text repair: the run ends after one reply
-	check("T7", "tool call as plain text is repaired", repaired && requests().length === 1, `with repair: requests=${req.length} toolRan=${repaired}; without repair: requests=${requests().length}`);
+	check("T7", "tool call as plain text is repaired", repaired && requests().length === 1 && !events("repair_failed").length, `with repair: requests=${req.length} toolRan=${repaired}; without repair: requests=${requests().length}`);
 });
 
 test("T7b", () => {
 	reset();
-	print("small-latest", "MALFORMEDALWAYS call");
-	check("T7b", "repair stops at its limit", requests().length === 3 && events("repair_tool_call_as_text").length === 2, `requests=${requests().length} repairs=${events("repair_tool_call_as_text").length}`);
+	const run = print("small-latest", "MALFORMEDALWAYS call");
+	const failed = events("repair_failed");
+	check("T7b", "text repair exhaustion ends print mode with a diagnostic and no unexecuted call on stdout",
+		run.status === 1 && run.stderr.includes("HARNESS-REPAIR-FAILED: ") && !run.stdout.includes("echo never") &&
+			requests().length === 3 && requests().every((r) => !r.hasToolResult) && events("repair_tool_call_as_text").length === 2 &&
+			failed.length === 1 && failed[0].kind === "toolCallAsText" && failed[0].reason === "exhausted" && failed[0].repairs === 2 &&
+			failed[0].turns === 3 && !JSON.stringify(failed).includes("echo never"),
+		`exit=${run.status} requests=${requests().length} failure=${JSON.stringify(failed)}`);
+});
+
+test("T7c", () => {
+	if (!hasSubagent) return check("T7c", "a subagent propagates repair failure", null, NO_SUBAGENT);
+	reset();
+	const run = print("big-latest", "BROKENCHILD", ["--mode", "json"]);
+	const child = run.stdout.trim().split("\n").map((s) => JSON.parse(s)).find((e) => e.type === "tool_execution_end" && e.toolName === "subagent");
+	const failed = events("repair_failed");
+	check("T7c", "a subagent propagates repair failure to the parent tool",
+		child?.isError && child.result.details.results[0]?.stopReason === "error" && failed.length === 1 && failed[0].role === "subagent" &&
+			requests().at(-1)?.lastTool.includes("HARNESS-REPAIR-FAILED: "),
+		`toolError=${child?.isError} failure=${JSON.stringify(failed)}`);
 });
 
 test("T8", () => {
@@ -545,10 +585,50 @@ test("T10", () => {
 	reset();
 	print("big-latest", "EMPTY reply");
 	const req = requests();
-	const fixed = req.length === 2 && req[1].lastUser.startsWith("HARNESS-REPAIR");
+	const fixed = !events("repair_failed").length && req.length === 2 && req[1].lastUser.startsWith("HARNESS-REPAIR");
 	reset();
 	print("mystery-latest", "EMPTY reply");
 	check("T10", "reply with no tool call and no text is repaired", fixed && requests().length === 1, `with repair: requests=${req.length}; without repair: requests=${requests().length}`);
+});
+
+test("T10b", () => {
+	reset();
+	const run = print("deepseek-1217", "EMPTYALWAYS", ["--mode", "json"]);
+	const end = run.stdout.trim().split("\n").map((s) => JSON.parse(s)).filter((e) => e.type === "turn_end").at(-1)?.message;
+	const failed = events("repair_failed");
+	check("T10b", "1217 retries an empty reply once, then reports a terminal assistant error in JSON",
+		requests().length === 2 && events("repair_empty_response").length === 1 && end?.stopReason === "error" &&
+			end.errorMessage?.startsWith("HARNESS-REPAIR-FAILED: ") && end.usage.output > 0 &&
+			failed.length === 1 && failed[0].profile === "deepseek-v4.1-flash-1217" && failed[0].kind === "emptyResponse" &&
+			failed[0].reason === "exhausted" && failed[0].repairs === 1 && failed[0].turns === 2,
+		`requests=${requests().length} stop=${end?.stopReason} failure=${JSON.stringify(failed)}`);
+});
+
+test("T10c", () => {
+	reset();
+	const run = print("big-latest", "EMPTY-THEN-REFUSE");
+	const failed = events("repair_failed");
+	check("T10c", "a refused repair keeps the provider error and records one failure",
+		run.status === 1 && run.stderr.includes("400") && !run.stderr.includes("HARNESS-REPAIR-FAILED") &&
+			requests().length === 2 && failed.length === 1 && failed[0].reason === "error" && failed[0].kind === "emptyResponse" &&
+			failed[0].repairs === 1 && !JSON.stringify(failed).includes("refused"),
+		`exit=${run.status} requests=${requests().length} failure=${JSON.stringify(failed)}`);
+});
+
+test("T10d", () => {
+	reset();
+	const dir = makeAgent("agent-hard-repair", { profiles: {
+		"kimi.json": { id: "kimi-k3.1-pro", match: ["kimi-k3.1-pro"], budget: { hardTurns: 1 }, repair: { emptyResponse: 2 } },
+	} });
+	const hard = print("big-latest", "EMPTY reply", [], dir);
+	const failed = events("repair_failed", dir);
+	const limited = hard.status === 1 && requests().length === 1 && failed.length === 1 && failed[0].reason === "hard_limit" && failed[0].repairs === 0;
+	reset();
+	const cut = print("big-latest", "CUTREPLY");
+	check("T10d", "a hard limit prevents a retry and pi retains ownership of length stops",
+		limited && cut.status === 1 && /truncated/i.test(cut.stderr) && requests().length === 1 &&
+			!events("repair_failed").length && !events("repair_empty_response").length,
+		`hardLimit=${limited} lengthExit=${cut.status} requests=${requests().length} stderr=${cut.stderr.slice(0, 150)}`);
 });
 
 test("T11", async () => {
@@ -572,7 +652,7 @@ test("T12", () => {
 
 test("T13", () => {
 	const models = listModels().rows;
-	check("T13", "embedding and reranker models are not in the pi model list", models.length === 10 && !models.some((l) => /bge|Embedding/.test(l)), `chatModels=${models.length}`);
+	check("T13", "embedding and reranker models are not in the pi model list", models.length === 11 && models.some((l) => /deepseek-1217/.test(l)) && !models.some((l) => /bge|Embedding/.test(l)), `chatModels=${models.length}`);
 });
 
 test("T14", async () => {
@@ -908,6 +988,23 @@ test("E3", async () => {
 			`runASeconds=${secondsA.toFixed(1)} commandOfStoppedPiRan=${existsSync(marker)} ${(runA.stderr || runB.stderr || runC.stderr || "").trim().split("\n").pop() ?? ""}`);
 });
 
+test("E3b", () => {
+	// A passing artifact check cannot hide a failed model reply in the evaluation report.
+	const tasks = join(temp, "eval-repair");
+	const dir = join(tasks, "empty");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "prompt.md"), "EMPTYALWAYS");
+	for (const script of ["setup.sh", "check.sh"]) writeFileSync(join(dir, script), "true\n");
+	const out = join(temp, "eval-repair-results");
+	const run = evalTool("run.mjs", ["--model", "big-latest", "--variant", "current", "--tasks-dir", tasks, "--repeat", "1", "--agent-dir", agentDir, "--out", out]);
+	const record = evalRecord(out, "current", "empty", 1);
+	const summary = reportJson(out).summaries?.find((s) => s.task === "empty");
+	check("E3b", "the report counts a terminal repair failure once, apart from attempts and provider errors",
+		run.status === 0 && record?.success === true && record.repairs?.emptyResponse === 2 && record.repairFailures === 1 &&
+			record.errorTurns === 0 && summary?.repairFailures === 1 && summary.repairs === 2 && summary.errorRuns === 0,
+		`exit=${run.status} attempts=${summary?.repairs} failures=${summary?.repairFailures} errors=${summary?.errorRuns}`);
+});
+
 /** A task set for the score, the artifacts and the comparison tool: s-score (score 1/2, two listed artifacts), s-full (score 2/2), x-other (no score). */
 function scoreTasks(name) {
 	const dir = join(temp, name);
@@ -1126,6 +1223,7 @@ test("P1", () => {
 	const want = [
 		report.includes("| big-latest | moonshotai/Kimi-K3.1-Pro | - | kimi-k3.1-pro |"),
 		report.includes("| mystery-latest | Mystery/Unknown-9 | - | no profile |"),
+		report.includes("| deepseek-1217 | deepseek-ai/DeepSeek-V4.1-Flash-1217 | - | deepseek-v4.1-flash-1217 |"),
 		report.includes("| bge-m3 | BAAI/bge-m3 | - | embedding (not a chat model) |"),
 		big.includes('| basic request | ok; the reply names the model "moonshotai/Kimi-K3.1-Pro"; usage: yes; reasoning field: reasoning_content |'),
 		big.includes("| streaming | ok; usage in the stream: yes |"),

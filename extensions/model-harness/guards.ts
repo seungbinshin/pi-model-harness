@@ -4,48 +4,112 @@
  */
 import type { Profile } from "./profile.ts";
 
-const LOOKS_LIKE_TOOL_CALL = /<tool_call>|<function=|<invoke |"arguments"\s*:\s*\{/;
 const EMPTY_REPAIR = "HARNESS-REPAIR: Your last reply had no tool call and no text. Continue the task: send the next tool call or the final answer.";
 const TEXT_REPAIR = "HARNESS-REPAIR: Your last reply has a tool call as plain text. No tool ran. Send the same call again as a tool call.";
 
-/** Text with the form of a tool call: <tool_call>, <function=, "<invoke ", or "arguments" followed by ": {". */
+/** Detect a call on its own line, excluding fenced examples and inline references in prose. */
 export function looksLikeToolCall(text: string): boolean {
-	return LOOKS_LIKE_TOOL_CALL.test(text);
+	const body = text.trim();
+	if (body.includes("<")) {
+		let fence = "";
+		for (const line of body.split("\n")) {
+			const start = line.trimStart();
+			if (fence) {
+				if (start.startsWith(fence)) fence = "";
+			} else if (start.startsWith("```") || start.startsWith("~~~")) fence = start.slice(0, 3);
+			else if (/^<(?:tool_call>|function=|invoke\s)/.test(start)) return true;
+		}
+	}
+	if (!/^[{\[]/.test(body) || !body.includes('"arguments"')) return false;
+	try {
+		const data = JSON.parse(body);
+		const calls = Array.isArray(data) ? data : [data];
+		return calls.length > 0 && calls.every((entry) => {
+			const call = entry?.function ?? entry;
+			return typeof call?.name === "string" && call.name.trim() !== "" && !!call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments);
+		});
+	} catch {
+		return false;
+	}
 }
 
-/** The facts of one turn end. */
 export interface TurnFacts {
-	completed: boolean; // the turn was not stopped by an error or an abort
+	completed: boolean;
 	toolResultCount: number;
-	text: string; // the text of the reply
-	hasToolCall: boolean; // the reply has a structured tool call
+	text: string;
+	hasToolCall: boolean;
 }
 
-/** What to send to the model. count: the repair number, or the turn number for budget_soft. */
-export interface GuardAction {
-	kind: "repair_empty_response" | "repair_tool_call_as_text" | "budget_soft";
-	instruction: string;
-	count: number;
+type RepairKind = "emptyResponse" | "toolCallAsText";
+export interface RepairFailure {
+	kind: RepairKind;
+	reason: "exhausted" | "hard_limit" | "error" | "aborted";
+	repairs: number;
 }
+
+/** Only instructions request a continuation. A failure is terminal. */
+export type GuardAction =
+	| { kind: "repair_empty_response" | "repair_tool_call_as_text" | "budget_soft"; instruction: string; count: number }
+	| { kind: "repair_failed"; failure: RepairFailure };
 
 export class RunGuards {
 	turns = 0;
 	private warned = false;
-	private textRepairs = 0;
-	private emptyRepairs = 0;
+	private repairs = { emptyResponse: 0, toolCallAsText: 0 };
+	private pending?: RepairKind;
+	private terminal?: RepairFailure;
 
-	/** A new run: all counters to 0. */
 	reset(): void {
 		this.turns = 0;
 		this.warned = false;
-		this.textRepairs = 0;
-		this.emptyRepairs = 0;
+		this.repairs = { emptyResponse: 0, toolCallAsText: 0 };
+		this.pending = undefined;
+		this.terminal = undefined;
 	}
 
-	/** Counts the turn. Gives a repair for a reply that has no tool result, or the soft limit for a turn with tool results. */
+	// At message_end pi can still change the assistant's stop reason. Do not charge a retry until turn_end.
+	private planRepair(turn: TurnFacts, profile: Profile | undefined): RepairKind | RepairFailure | undefined {
+		if (!profile?.repair || !turn.completed || turn.hasToolCall || turn.toolResultCount > 0) return undefined;
+		const kind = !turn.text.trim() ? "emptyResponse" : looksLikeToolCall(turn.text) ? "toolCallAsText" : undefined;
+		if (!kind) return undefined;
+		const limit = profile.repair[kind] ?? 0;
+		// A disabled kind never starts a repair. If a retry changes to that kind, it still failed.
+		if (!limit && !this.pending) return undefined;
+		const repairs = this.repairs[kind];
+		if (repairs >= limit) return { kind, repairs, reason: "exhausted" };
+		const hard = profile.budget?.hardTurns;
+		if (hard && this.turns + 1 >= hard) return { kind, repairs, reason: "hard_limit" };
+		return kind;
+	}
+
+	/** Save the cause before pi turns the final malformed reply into an error turn. */
+	onAssistantEnd(turn: TurnFacts, profile: Profile | undefined): RepairFailure | undefined {
+		const plan = this.planRepair(turn, profile);
+		this.terminal = typeof plan === "object" ? plan : undefined;
+		return this.terminal;
+	}
+
 	onTurnEnd(turn: TurnFacts, profile: Profile | undefined): GuardAction | undefined {
+		const plan = this.terminal ?? this.planRepair(turn, profile);
+		this.terminal = undefined;
 		this.turns++;
-		return this.repair(turn, profile) ?? this.softLimit(turn, profile);
+		if (typeof plan === "object") {
+			this.pending = undefined;
+			return { kind: "repair_failed", failure: plan };
+		}
+		// pi can retry provider errors on its own. Keep the pending repair until success or final settlement.
+		if (!turn.completed) return undefined;
+		this.pending = plan;
+		if (plan === "emptyResponse") return { kind: "repair_empty_response", instruction: EMPTY_REPAIR, count: ++this.repairs[plan] };
+		if (plan === "toolCallAsText") return { kind: "repair_tool_call_as_text", instruction: TEXT_REPAIR, count: ++this.repairs[plan] };
+		return this.softLimit(turn, profile);
+	}
+
+	/** A provider error or cancellation can end a repair without another completed reply. */
+	onSettled(aborted: boolean): RepairFailure | undefined {
+		const kind = this.pending;
+		this.pending = undefined;
+		if (kind) return { kind, repairs: this.repairs[kind], reason: aborted ? "aborted" : "error" };
 	}
 
 	/** A value means: block the call and end the run. */
@@ -55,24 +119,10 @@ export class RunGuards {
 		return { reason: "Turn budget is used. Give the final answer now.", turns: this.turns };
 	}
 
-	// Repair: the reply has no tool call and no text, or it has a tool call as plain text. Ask again.
-	private repair(turn: TurnFacts, profile: Profile | undefined): GuardAction | undefined {
-		if (!turn.completed || turn.toolResultCount > 0) return undefined;
-		if (!turn.hasToolCall && turn.text.trim() === "" && this.emptyRepairs < (profile?.repair?.emptyResponse ?? 0)) {
-			this.emptyRepairs++;
-			return { kind: "repair_empty_response", instruction: EMPTY_REPAIR, count: this.emptyRepairs };
-		}
-		if (looksLikeToolCall(turn.text) && this.textRepairs < (profile?.repair?.toolCallAsText ?? 0)) {
-			this.textRepairs++;
-			return { kind: "repair_tool_call_as_text", instruction: TEXT_REPAIR, count: this.textRepairs };
-		}
-		return undefined;
-	}
-
-	// Soft limit: one instruction to stop checking.
 	private softLimit(turn: TurnFacts, profile: Profile | undefined): GuardAction | undefined {
 		const soft = profile?.budget?.softTurns ?? 0;
 		if (!soft || this.warned || this.turns < soft || turn.toolResultCount === 0) return undefined;
+		if (this.onToolCall(profile)) return undefined;
 		this.warned = true;
 		return { kind: "budget_soft", instruction: `HARNESS-BUDGET-REACHED after ${this.turns} turns. Stop checks. State the result and what is not verified.`, count: this.turns };
 	}

@@ -51,7 +51,9 @@ function script(body, { sys, tools, hasToolResult, lastUser, lastIsUser, lastToo
 	// A model that does not obey the harness instructions.
 	if (/LOOPHARD/.test(allUser) && tools.includes("bash")) return call("bash", { command: "echo again" });
 	if (/MALFORMEDALWAYS/.test(allUser)) return say('<tool_call>\n{"name": "bash", "arguments": {"command": "echo never"}}\n</tool_call>');
-	if (/EMPTY/.test(lastUser) && !hasToolResult) return say("", { reasoning_content: "I will run the check now." });
+	if (/BROKENCHILD/.test(lastUser) && !hasToolResult && tools.includes("subagent")) return call("subagent", { agent: "checker", task: "MALFORMEDALWAYS" });
+	if (/CUTREPLY/.test(lastUser)) return { content: "", finish: "length" };
+	if (/EMPTYALWAYS/.test(allUser) || (/EMPTY/.test(lastUser) && !hasToolResult)) return say("", { reasoning_content: "I will run the check now." });
 	if (/MALFORMED/.test(lastUser) && !hasToolResult) return say('<tool_call>\n{"name": "bash", "arguments": {"command": "echo repaired"}}\n</tool_call>');
 	if (/HARNESS-REPAIR: Your last reply has a tool call/.test(lastUser) && !hasToolResult && tools.includes("bash")) return call("bash", { command: "echo repaired" });
 	if (!hasToolResult && /HEXAPROFILE/.test(lastUser) && tools.includes("bash")) return call("bash", { command: `python3 -I "${process.env.HEXA_SKILL_DIR}/scripts/process_profile.py"` });
@@ -170,7 +172,7 @@ createServer((req, res) => {
 				return res.end(JSON.stringify({ error: { message: `The model \`${body.model}\` does not exist.`, type: "NotFoundError", code: 404 } }));
 			}
 			// EVAL-ERROR: the endpoint refuses the request, as it does for a request field that it does not take.
-			if (/EVAL-ERROR/.test(lastUser)) {
+			if (/EVAL-ERROR/.test(lastUser) || (lastUser.startsWith("HARNESS-REPAIR") && msgs.some((m) => m.role === "user" && /EMPTY-THEN-REFUSE/.test(textOf(m.content))))) {
 				res.writeHead(400, { "content-type": "application/json" });
 				return res.end(JSON.stringify({ error: { message: "EVAL-ERROR refused by the mock", type: "invalid_request_error" } }));
 			}
@@ -194,8 +196,9 @@ createServer((req, res) => {
 
 /** Sends the scripted reply: SSE when the request has "stream": true, JSON if not. */
 function sendReply(res, body, reply, upstream) {
-	const finish = reply.tool_calls ? "tool_calls" : "stop";
-	const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+	const finish = reply.finish ?? (reply.tool_calls ? "tool_calls" : "stop");
+	const output = finish === "length" ? 32768 : 5; // no pi overflow recovery for a reply at the full output limit
+	const usage = { prompt_tokens: 10, completion_tokens: output, total_tokens: 10 + output };
 	const base = { id: "chatcmpl-mock", created: 1, model: upstream };
 	if (body.stream !== true) {
 		res.writeHead(200, { "content-type": "application/json" });

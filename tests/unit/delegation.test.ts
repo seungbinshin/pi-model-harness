@@ -365,14 +365,14 @@ test("judgeOtherModels: one agent or more must run on a model that is not the mo
 type Run = Parameters<typeof judgeSingle>[0]["run"];
 type Call = Run["result"]["calls"][number];
 type ChildResult = Call["results"][number];
-const goodRun = (text: string, extra: Partial<Run> = {}): Run => ({ exit: 0, timedOut: false, wallMs: 3210, stderr: "", result: { calls: [], finalText: text, turns: 1, errorTurns: 0, firstError: "", toolCalls: 0 }, ...extra });
+const goodRun = (text: string, extra: Partial<Run> = {}): Run => ({ exit: 0, timedOut: false, wallMs: 3210, stderr: "", result: { calls: [], finalProblem: "", finalText: text, turns: 1, errorTurns: 0, firstError: "", toolCalls: 0 }, ...extra });
 
 test("judgeRun: the answer of one agent process", () => {
 	const ok = judgeRun({ run: goodRun("Ready."), apply: smallApply, word: "READY", timeoutMs: 600000 });
 	assert.deepEqual(ok, { status: "ok", detail: "READY in 3.2 s, 1 turn" });
 	assert.match(judgeRun({ run: goodRun("", { timedOut: true, exit: null }), apply: smallApply, word: "READY", timeoutMs: 600000 }).detail, /no answer in 600 s \(the time limit\)/);
 	assert.match(judgeRun({ run: goodRun("", { exit: 1, stderr: "Error: boom\nx" }), apply: undefined, word: "READY", timeoutMs: 1 }).detail, /pi ended with status 1: Error: boom/);
-	const refused = judgeRun({ run: { ...goodRun(""), result: { calls: [], finalText: "", turns: 1, errorTurns: 1, firstError: "404 The model does not exist", toolCalls: 0 } }, apply: smallApply, word: "READY", timeoutMs: 1 });
+	const refused = judgeRun({ run: { ...goodRun(""), result: { calls: [], finalProblem: "", finalText: "", turns: 1, errorTurns: 1, firstError: "404 The model does not exist", toolCalls: 0 } }, apply: smallApply, word: "READY", timeoutMs: 1 });
 	assert.equal(refused.status, "FAIL");
 	assert.match(refused.detail, /the model request failed: 404 The model does not exist/);
 	assert.match(judgeRun({ run: goodRun("READY"), apply: undefined, word: "READY", timeoutMs: 1 }).detail, /no line of this process with the role subagent/);
@@ -385,7 +385,7 @@ test("judgeRun: the answer of one agent process", () => {
 
 // --- judgeSingle ---
 const singleCall = (extra: Partial<Call> = {}): Call => ({ id: "c1", mode: "single", agents: ["scout"], done: true, isError: false, durationMs: 500, text: "MH-abc123", results: [{ agent: "scout", exitCode: 0, stopReason: "stop", model: "internal/small-latest", turns: 1, problem: "" }], ...extra });
-const mainRun = (calls: Call[], finalText: string, extra: Partial<Run> = {}): Run => ({ exit: 0, timedOut: false, wallMs: 12340, stderr: "", result: { calls, finalText, turns: 2, errorTurns: 0, firstError: "", toolCalls: calls.length }, ...extra });
+const mainRun = (calls: Call[], finalText: string, extra: Partial<Run> = {}): Run => ({ exit: 0, timedOut: false, wallMs: 12340, stderr: "", result: { calls, finalText, finalProblem: "", turns: 2, errorTurns: 0, firstError: "", toolCalls: calls.length }, ...extra });
 const single = (run: Run, applies: Parameters<typeof judgeSingle>[0]["applies"] = [smallApply]) => judgeSingle({ run, agent: { name: "scout" }, token: "MH-abc123", applies, expectedModel: "internal/small-latest", timeoutMs: 600000 });
 
 test("judgeSingle: the main model calls the agent, the agent returns the token, the main model gives it", () => {
@@ -412,7 +412,7 @@ test("judgeSingle: each way to fail has its own text", () => {
 	assert.match(single(mainRun([singleCall({ done: false, text: "", results: [] })], "")).detail, /the subagent call did not end/);
 	assert.match(single(mainRun([], "", { timedOut: true, exit: null })).detail, /no answer in 600 s/);
 	assert.match(single(mainRun([], "", { exit: 3, stderr: "Error: x" })).detail, /pi ended with status 3: Error: x/);
-	const failed = single({ ...mainRun([], ""), result: { calls: [], finalText: "", turns: 1, errorTurns: 1, firstError: "500 upstream", toolCalls: 0 } });
+	const failed = single({ ...mainRun([], ""), result: { calls: [], finalProblem: "", finalText: "", turns: 1, errorTurns: 1, firstError: "500 upstream", toolCalls: 0 } });
 	assert.match(failed.detail, /a request of the main model failed: 500 upstream/);
 	for (const verdict of [single(mainRun([], "x")), failed]) assert.equal(verdict.status, "FAIL");
 });
@@ -424,6 +424,35 @@ const parallelCall = (n = 3, extra: Partial<Call> = {}): Call => ({ id: "p1", mo
 const tests3 = [{ name: "slug", passed: true }, { name: "clamp", passed: true }, { name: "chunk", passed: true }];
 const parallel = (run: Run, applies: Parameters<typeof judgeParallel>[0]["applies"] = [workerApply(11, 1000), workerApply(12, 1300), workerApply(13, 1150)], tests: Parameters<typeof judgeParallel>[0]["tests"] = tests3) =>
 	judgeParallel({ run, applies, expectedModel: "internal/llm-latest", tests, timeoutMs: 600000 });
+
+test("a failed final reply overrides a valid token and passing worker tests, even with exit 0", () => {
+	for (const type of ["message_end", "turn_end"]) {
+		const run = collectRun();
+		run.add(line({ type: "turn_end", message: assistant("", { stopReason: "error", errorMessage: "earlier error" }) }));
+		run.add(line({ type, message: assistant("<tool_call>MH-abc123</tool_call>", { stopReason: "error", errorMessage: "HARNESS-REPAIR-FAILED: exhausted" }) }));
+		const result = run.result();
+		for (const verdict of [
+			single({ ...goodRun(""), result: { ...result, calls: [singleCall()] } }),
+			parallel({ ...goodRun(""), result: { ...result, calls: [parallelCall()] } }),
+		]) {
+			assert.equal(verdict.status, "FAIL");
+			assert.match(verdict.detail, /HARNESS-REPAIR-FAILED: exhausted/);
+		}
+	}
+});
+
+test("a final abort fails delegation, and a successful retry clears only the final problem", () => {
+	const run = collectRun();
+	run.add(line({ type: "turn_end", message: assistant("", { stopReason: "error" }) }));
+	assert.equal(parallel({ ...goodRun(""), result: { ...run.result(), calls: [parallelCall()] } }).status, "FAIL");
+	run.add(line({ type: "turn_end", message: assistant("MH-abc123") }));
+	const recovered = run.result();
+	assert.equal(recovered.errorTurns, 1);
+	assert.equal(single({ ...goodRun(""), result: { ...recovered, calls: [singleCall()] } }).status, "ok");
+	assert.equal(parallel({ ...goodRun(""), result: { ...recovered, calls: [parallelCall()] } }).status, "ok");
+	run.add(line({ type: "turn_end", message: assistant("MH-abc123", { stopReason: "aborted" }) }));
+	assert.equal(single({ ...goodRun(""), result: { ...run.result(), calls: [singleCall()] } }).status, "FAIL");
+});
 
 test("judgeParallel: one parallel call, worker processes on the model of the worker, and the tests pass", () => {
 	assert.deepEqual(parallel(mainRun([parallelCall()], "Done.", { wallMs: 92400 })), {

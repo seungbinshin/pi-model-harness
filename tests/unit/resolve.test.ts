@@ -1,7 +1,9 @@
 // Unit tests of resolve.ts. Run: node --test "tests/unit/*.test.ts"
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import type { Profile } from "../../extensions/model-harness/profile.ts";
+import { loadProfiles, type Profile } from "../../extensions/model-harness/profile.ts";
 import { discoverModels, envRef, parseModelList, Resolver } from "../../extensions/model-harness/resolve.ts";
 
 const profiles: Profile[] = [
@@ -122,4 +124,22 @@ test("Resolver: with no endpoint list, an id that is only in aliases.json is ser
 	const offline = new Resolver({ profiles, fallback, served: [], aliases: { extra: "Kimi-K3.1-Pro" } });
 	assert.deepEqual(offline.servedIds(), ["extra"]);
 	assert.equal(offline.profileFor("extra").id, "kimi");
+});
+
+test("DeepSeek Flash 1217 resolves by id, by alias and when the endpoint switches versions", () => {
+	const root = join(import.meta.dirname, "..", "..");
+	const bundled = loadProfiles([join(root, "profiles")], []);
+	const example = JSON.parse(readFileSync(join(root, "examples", "aliases.example.json"), "utf8"));
+	const offline = new Resolver({ profiles: bundled, fallback, served: [], aliases: example });
+	assert.equal(offline.profileFor("deepseek-1217").id, "deepseek-v4.1-flash-1217");
+
+	const served = [{ id: "llm-latest", root: "deepseek-ai/DeepSeek-V4.1-Flash-1217" }, { id: "DeepSeek-V4.1-Flash-1217" }];
+	const live = new Resolver({ profiles: bundled, fallback, served, aliases: example });
+	assert.equal(live.profileFor("DeepSeek-V4.1-Flash-1217").id, "deepseek-v4.1-flash-1217");
+	assert.equal(offline.profileFor("llm-latest").id, "deepseek-v4.1-flash-1017");
+	assert.equal(live.profileFor("llm-latest").id, "deepseek-v4.1-flash-1217");
+	assert.ok(live.noteReported("llm-latest", "DeepSeek-V4.1-Flash-1017"));
+	assert.equal(live.profileFor("llm-latest").id, "deepseek-v4.1-flash-1017");
+	assert.ok(live.noteReported("llm-latest", "DeepSeek-V4.1-Flash-1217"));
+	assert.equal(live.profileFor("llm-latest").id, "deepseek-v4.1-flash-1217");
 });
