@@ -243,6 +243,15 @@ test("the bundled profiles load with no problem and their prompts are text", () 
 		assert.ok(typeof profile.prompt === "undefined" || (!/\.md$/i.test(profile.prompt) && profile.prompt.length > 20), profile.id);
 	}
 	assert.equal(matchProfile(bundled, "DeepSeek-V4.1-Flash-1017-batch")?.id, "deepseek-v4.1-flash-1017");
+	assert.equal(matchProfile(bundled, "DeepSeek-V4.1-Flash")?.id, "deepseek-v4.1-flash-1017");
+	assert.equal(matchProfile(bundled, "deepseek v4.1 flash 1217")?.id, "deepseek-v4.1-flash-1217");
+	const flash = matchProfile(bundled, "/srv/models/DeepSeek_V4.1_Flash_1217-batch");
+	assert.equal(flash?.id, "deepseek-v4.1-flash-1217");
+	assert.ok(flash?.prompt?.includes("parallel_execute"));
+	assert.equal(flash?.request?.parallel_tool_calls, false);
+	assert.ok(flash?.tools?.enable?.includes("parallel_execute"));
+	assert.deepEqual(flash?.repair, { toolCallAsText: 1, emptyResponse: 1 });
+	assert.deepEqual(flash?.budget, { softTurns: 15, hardTurns: 40 });
 	assert.equal(matchProfile(bundled, "Unknown-1"), undefined);
 	assert.match(bundled.find((p) => p.id === "qwen4-35b-a3b")!.prompt!, /^Do one step at a time\. Read a file before you edit it\./);
 });

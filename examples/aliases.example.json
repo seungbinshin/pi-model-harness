@@ -2,6 +2,7 @@
   "big-latest": "Kimi-K3.1-Pro",
   "llm-latest": "DeepSeek-V4.1-Flash-1017",
   "medium-latest": "DeepSeek-V4.1-Flash-1017",
+  "deepseek-1217": "DeepSeek-V4.1-Flash-1217",
   "small-latest": "Qwen3.6-35B-A3B",
   "vision-latest": "Qwen3.6-35B-A3B"
 }

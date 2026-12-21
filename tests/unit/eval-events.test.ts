@@ -21,7 +21,16 @@ const turnEnd = (usage?: Record<string, number>) => JSON.stringify({ type: "turn
 test("createEventCounter counts turns, tool calls, tokens and extension errors; a line that is not JSON is skipped", () => {
 	const counter = createEventCounter();
 	for (const line of [TURN_END, TOOL_END, turnEnd(), "not json", '{"type":"extension_error","error":"x"}']) counter.add(line);
-	assert.deepEqual(counter.result(), { turns: 2, toolCalls: 1, inputTokens: 10, outputTokens: 5, errorTurns: 0, firstError: "", extensionErrors: 1 });
+	assert.deepEqual(counter.result(), { turns: 2, toolCalls: 1, inputTokens: 10, outputTokens: 5, errorTurns: 0, repairFailures: 0, firstError: "", extensionErrors: 1 });
+});
+
+test("createEventCounter separates the harness failure marker from provider errors and keeps the token counts", () => {
+	const counter = createEventCounter();
+	counter.add(JSON.stringify({ type: "turn_end", message: { stopReason: "error", errorMessage: "HARNESS-REPAIR-FAILED: exhausted", usage: { input: 3, output: 7 } } }));
+	counter.add(REFUSED);
+	const r = counter.result();
+	assert.deepEqual([r.turns, r.inputTokens, r.outputTokens, r.errorTurns, r.repairFailures], [2, 3, 7, 1, 1]);
+	assert.match(r.firstError, /^400:/);
 });
 
 test("createEventCounter counts model requests that ended with an error, and keeps the first message as one short line", () => {
@@ -65,7 +74,19 @@ test("countHarnessLog counts the repair and budget events of a model-harness log
 		{ event: "apply", profile: "x" },
 	].map((r) => JSON.stringify(r));
 	const text = [...lines, "not json"].join("\n");
-	assert.deepEqual(countHarnessLog(text), { repairs: { toolCallAsText: 2, emptyResponse: 1 }, budget: { soft: 1, hard: 1 } });
+	assert.deepEqual(countHarnessLog(text), { repairs: { toolCallAsText: 2, emptyResponse: 1 }, repairFailures: 0, budget: { soft: 1, hard: 1 } });
+});
+
+test("countHarnessLog keeps failed repairs separate from retries in the shared main and subagent log", () => {
+	const text = [
+		{ event: "repair_empty_response", role: "main", repairs: 1 },
+		{ event: "repair_failed", role: "main", kind: "emptyResponse", reason: "exhausted", repairs: 1 },
+		{ event: "repair_failed", role: "subagent", kind: "toolCallAsText", reason: "hard_limit", repairs: 0 },
+	].map((entry) => JSON.stringify(entry)).join("\r\n");
+	assert.deepEqual(countHarnessLog(text), { repairs: { toolCallAsText: 0, emptyResponse: 1 }, repairFailures: 2, budget: { soft: 0, hard: 0 } });
+	assert.equal(countHarnessLog(text, 1).repairFailures, 2); // main error also appeared in JSON
+	assert.equal(countHarnessLog(text.split("\r\n").at(-1)!, 1).repairFailures, 2); // only the subagent could log its failure
+	assert.equal(countHarnessLog("", 1).repairFailures, 1);
 });
 
 test("countHexaEvents counts the trip wires sensor-regression and repeated-error; no directory gives null", () => {

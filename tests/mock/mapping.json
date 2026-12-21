@@ -2,6 +2,7 @@
   "big-latest": "moonshotai/Kimi-K3.1-Pro",
   "llm-latest": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
   "medium-latest": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "deepseek-1217": "deepseek-ai/DeepSeek-V4.1-Flash-1217",
   "small-latest": "Qwen/Qwen3.6-35B-A3B",
   "vision-latest": "Qwen/Qwen3.6-35B-A3B",
   "Qwen4-35B-A3B": "Qwen/Qwen4-35B-A3B",

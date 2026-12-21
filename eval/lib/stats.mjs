@@ -16,6 +16,7 @@
  * @property {number | null} [inputTokens]
  * @property {number | null} [outputTokens]
  * @property {{ toolCallAsText: number, emptyResponse: number } | null} [repairs]
+ * @property {number | null} [repairFailures]      absent on older schema 1 records
  * @property {{ soft: number, hard: number } | null} [budget]
  * @property {{ sensorRegression: number, repeatedError: number } | null} [hexaharness]
  */
@@ -33,6 +34,7 @@
  * @property {number | null} tokensMedian         input plus output tokens
  * @property {number | null} wallSecondsMedian    the time of the pi step
  * @property {number} repairs                     repair requests of all runs
+ * @property {number} repairFailures              recorded failed repairs across main and subagent runs
  * @property {number} budgetStops                 runs in which the soft or the hard turn limit fired
  * @property {number} errorRuns                   runs with a model request that ended with an error
  * @property {number | null} harnessEvents        HexaHarness trip wires of all runs; null when no run has HexaHarness events
@@ -85,6 +87,7 @@ function summaryOf(model, variant, task, records, scoredTasks) {
 		tokensMedian: medianOf(records, tokensOf),
 		wallSecondsMedian: medianOf(records, (r) => (isNum(r.wallMs) ? r.wallMs / 1000 : null)),
 		repairs: records.reduce((sum, r) => sum + (r.repairs ? (isNum(r.repairs.toolCallAsText) ? r.repairs.toolCallAsText : 0) + (isNum(r.repairs.emptyResponse) ? r.repairs.emptyResponse : 0) : 0), 0),
+		repairFailures: records.reduce((sum, r) => sum + num(r.repairFailures), 0),
 		budgetStops: records.filter((r) => r.budget && (num(r.budget.soft) > 0 || num(r.budget.hard) > 0)).length,
 		errorRuns: records.filter((r) => num(r.errorTurns) > 0).length,
 		harnessEvents: withHexa.length === 0 ? null : withHexa.reduce((sum, r) => sum + num(r.hexaharness?.sensorRegression) + num(r.hexaharness?.repeatedError), 0),
@@ -136,6 +139,10 @@ const figure = (value, digits = 1) => (value === null || value === undefined || 
  */
 export function decide(candidate, baseline) {
 	if (!baseline) return { adopt: null, reason: "no baseline" };
+	// An aborted repair can make the turn or token count look better, even when check.sh passes.
+	if (candidate.repairFailures > 0 || baseline.repairFailures > 0) {
+		return { adopt: null, reason: `repair failures in the variant (${candidate.repairFailures}) or baseline (${baseline.repairFailures}). Check the failed responses and rerun both.` };
+	}
 	const figures = `success ${percent(candidate.successRate)} / ${percent(baseline.successRate)}, token median ${figure(candidate.tokensMedian)} / ${figure(baseline.tokensMedian)}, turn median ${figure(candidate.turnsMedian)} / ${figure(baseline.turnsMedian)} (variant / baseline)`;
 	if (candidate.successRate < baseline.successRate) return { adopt: false, reason: `the success rate is lower: ${figures}` };
 	const tokens = isNum(candidate.tokensMedian) && isNum(baseline.tokensMedian);
@@ -181,7 +188,7 @@ export function decisions(summaries, baselineVariant) {
 }
 
 const cell = (text) => String(text).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-const HEADER = "| Task | Runs | Success | Score | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |";
+const HEADER = "| Task | Runs | Success | Score | Turns | Tool calls | Tokens | Wall s | Repairs | Repair failures | Budget stops | Error runs | HexaHarness events |";
 
 /**
  * One table for each model + variant (medians; a missing figure is "-"; Score is the mean score in percent), with a last row "(all)".
@@ -197,9 +204,9 @@ export function toMarkdown(summaries, { baseline = "default" } = {}) {
 	for (const model of models) {
 		const variants = [...new Set(summaries.filter((s) => s.model === model).map((s) => s.variant))];
 		for (const variant of variants) {
-			lines.push(`## ${cell(model)} / ${cell(variant)}`, "", HEADER, "|---|---|---|---|---|---|---|---|---|---|---|---|");
+			lines.push(`## ${cell(model)} / ${cell(variant)}`, "", HEADER, "|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 			for (const s of summaries.filter((x) => x.model === model && x.variant === variant)) {
-				const cells = [s.task, s.runs, percent(s.successRate), isNum(s.scoreMean) ? percent(s.scoreMean) : "-", figure(s.turnsMedian), figure(s.toolCallsMedian), figure(s.tokensMedian), figure(s.wallSecondsMedian), s.repairs, s.budgetStops, s.errorRuns, figure(s.harnessEvents)];
+				const cells = [s.task, s.runs, percent(s.successRate), isNum(s.scoreMean) ? percent(s.scoreMean) : "-", figure(s.turnsMedian), figure(s.toolCallsMedian), figure(s.tokensMedian), figure(s.wallSecondsMedian), s.repairs, s.repairFailures, s.budgetStops, s.errorRuns, figure(s.harnessEvents)];
 				lines.push(`| ${cells.map(cell).join(" | ")} |`);
 			}
 			lines.push("");

@@ -242,13 +242,15 @@ const textOf = (content) => (typeof content === "string" ? content : Array.isArr
  * Collects what the testbench needs from the JSON lines of one pi run. add(line) takes one line; a line that is not JSON is skipped.
  * calls: the calls of the tool "subagent", in order. mode: single, parallel, chain or invalid. agents: the agent names in the call.
  *   results: one entry for each child process; problem is "" for a good child.
- * finalText: the text of the last assistant message. turns: "turn_end" lines. errorTurns: turns whose model request failed.
+ * finalText and finalProblem: the last assistant message's text and failure, cleared by a successful retry.
+ * turns: "turn_end" lines. errorTurns: turns whose model request failed.
  * toolCalls: tool calls of every tool that ended.
  */
 export function collectRun() {
 	/** @type {{ id: string, mode: string, agents: string[], done: boolean, isError: boolean, durationMs: number, text: string, results: { agent: string, exitCode: number | null, stopReason: string, model: string, turns: number, problem: string }[] }[]} */
 	const calls = [];
 	let finalText = "";
+	let finalProblem = "";
 	let turns = 0;
 	let errorTurns = 0;
 	let firstError = "";
@@ -262,6 +264,14 @@ export function collectRun() {
 				return;
 			}
 			if (!event || typeof event !== "object") return;
+			// pi's JSON mode can exit 0 after a failed final reply, even when that reply contains the requested token.
+			if ((event.type === "message_end" || event.type === "turn_end") && event.message?.role === "assistant") {
+				const { content, stopReason, errorMessage } = event.message;
+				finalText = textOf(content);
+				finalProblem = "";
+				if (stopReason === "error") finalProblem = `a request of the main model failed: ${brief(errorMessage ?? "no error message", 200)}`;
+				else if (stopReason === "aborted") finalProblem = "the main model was stopped";
+			}
 			if (event.type === "tool_execution_start" && event.toolName === "subagent") {
 				calls.push({ id: String(event.toolCallId ?? ""), ...callShape(event.args), done: false, isError: false, durationMs: 0, text: "", results: [] });
 			} else if (event.type === "tool_execution_end") {
@@ -283,16 +293,13 @@ export function collectRun() {
 				}));
 			} else if (event.type === "turn_end") {
 				turns++;
-				if (event.message?.role === "assistant") finalText = textOf(event.message.content);
 				if (event.message?.stopReason === "error") {
 					errorTurns++;
 					if (errorTurns === 1) firstError = brief(event.message.errorMessage ?? "no error message", 200);
 				}
-			} else if (event.type === "message_end" && event.message?.role === "assistant") {
-				finalText = textOf(event.message.content);
 			}
 		},
-		result: () => ({ calls, finalText, turns, errorTurns, firstError, toolCalls }),
+		result: () => ({ calls, finalText, finalProblem, turns, errorTurns, firstError, toolCalls }),
 	};
 }
 
@@ -412,6 +419,7 @@ export function judgeSingle({ run, agent, token, applies, expectedModel, timeout
 	const fail = (detail) => ({ status: /** @type {"FAIL"} */ ("FAIL"), detail });
 	const stopped = processProblem(run, timeoutMs);
 	if (stopped) return fail(stopped);
+	if (run.result.finalProblem) return fail(run.result.finalProblem);
 	const { calls, finalText, errorTurns, firstError } = run.result;
 	const requestFailed = `a request of the main model failed: ${firstError}`;
 	if (calls.length === 0) return fail(errorTurns > 0 ? requestFailed : `the main model did not call the subagent tool. Its answer: "${brief(finalText)}"`);
@@ -439,6 +447,7 @@ export function judgeParallel({ run, applies, expectedModel, tests, timeoutMs, w
 	const fail = (detail) => ({ status: /** @type {"FAIL"} */ ("FAIL"), detail });
 	const stopped = processProblem(run, timeoutMs);
 	if (stopped) return fail(stopped);
+	if (run.result.finalProblem) return fail(run.result.finalProblem);
 	const { calls, errorTurns, firstError } = run.result;
 	const passed = tests.filter((t) => t.passed).length;
 	const testsText = `tests ${passed}/${tests.length}`;

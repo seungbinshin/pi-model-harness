@@ -272,7 +272,7 @@ async function runOne(task, n) {
 	const setup = runScript(bash, join(taskDir, "setup.sh"), { cwd: work, env: scriptEnv, timeoutMs: SCRIPT_TIMEOUT_MS });
 	await settle();
 	/** @type {Record<string, unknown>} */
-	let figures = { wallMs: null, success: false, phase: "setup", checkExit: null, checkPassed: null, checkTotal: null, artifacts: null, piExit: null, timedOut: null, turns: null, toolCalls: null, errorTurns: null, inputTokens: null, outputTokens: null, repairs: null, budget: null, hexaharness: null, extensionErrors: null };
+	let figures = { wallMs: null, success: false, phase: "setup", checkExit: null, checkPassed: null, checkTotal: null, artifacts: null, piExit: null, timedOut: null, turns: null, toolCalls: null, errorTurns: null, inputTokens: null, outputTokens: null, repairs: null, repairFailures: null, budget: null, hexaharness: null, extensionErrors: null };
 	if (setup.status !== 0) cause = `setup.sh ${setup.timedOut ? "timed out" : `exit ${setup.status}`}${setup.stderrTail ? `: ${lastLine(setup.stderrTail)}` : ""}`;
 	else {
 		const logFile = join(scratch, "harness.log");
@@ -280,10 +280,11 @@ async function runOne(task, n) {
 		for (const name of ["MODEL_HARNESS_DEPTH", "MODEL_HARNESS_BASELINE", "MODEL_HARNESS_PROFILES_DIR"]) if (!(name in variantEnv)) delete env[name];
 		const run = await runPi({ cwd: work, env, prompt: prompts.get(task), eventsFile: keepEvents ? join(scratch, "events.jsonl") : undefined });
 		await settle();
-		const log = countHarnessLog(existsSync(logFile) ? readFileSync(logFile, "utf8") : "");
+		const log = countHarnessLog(existsSync(logFile) ? readFileSync(logFile, "utf8") : "", run.counts.repairFailures);
 		const { turns, toolCalls, errorTurns, firstError, inputTokens, outputTokens } = run.counts;
 		// A failed model request does not stop pi (exit status 0). The console names it; the record has the count only.
 		if (errorTurns > 0) errorNote = `${errorTurns} request error(s): ${firstError}`;
+		if (log.repairFailures > 0) errorNote += `${errorNote ? "  " : ""}${log.repairFailures} repair failure(s)`;
 		figures = {
 			...figures,
 			wallMs: run.wallMs,
@@ -296,6 +297,7 @@ async function runOne(task, n) {
 			inputTokens,
 			outputTokens,
 			repairs: log.repairs,
+			repairFailures: log.repairFailures,
 			budget: log.budget,
 			extensionErrors: run.counts.extensionErrors + run.stderrErrors,
 		};

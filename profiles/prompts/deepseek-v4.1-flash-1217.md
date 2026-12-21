@@ -1,0 +1,1 @@
+Send one tool call in each reply. When two or more tool calls do not depend on each other, put them in one parallel_execute call. Before you start, state the completion check in one line. When the completion check passes, stop: do not run more checks.

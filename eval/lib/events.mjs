@@ -17,16 +17,17 @@ const num = (value) => (typeof value === "number" && Number.isFinite(value) ? va
  * turns: lines with type "turn_end". toolCalls: lines with type "tool_execution_end". Tokens: for each "turn_end" line, from message.usage:
  * inputTokens += input + cacheRead + cacheWrite, outputTokens += output (numbers only). Both are null when no line has usage.
  * A usage whose numbers are all 0 is not usage: pi gives zeros when the endpoint reports no usage.
- * errorTurns: "turn_end" lines whose message.stopReason is "error" (a model request that failed: pi 1.8.0 still exits with status 0).
+ * errorTurns: failed model requests (pi 1.8.0 still exits with status 0). The harness's own error marker counts toward repairFailures instead.
  * firstError: message.errorMessage of the first such line, as one line of 200 characters or less. It is for the console only, never for the record.
  * extensionErrors: lines with type "extension_error".
- * @returns {{ add(line: string): void, result(): { turns: number, toolCalls: number, inputTokens: number | null, outputTokens: number | null, errorTurns: number, firstError: string, extensionErrors: number } }}
+ * @returns {{ add(line: string): void, result(): { turns: number, toolCalls: number, inputTokens: number | null, outputTokens: number | null, errorTurns: number, repairFailures: number, firstError: string, extensionErrors: number } }}
  */
 export function createEventCounter() {
 	let turns = 0;
 	let toolCalls = 0;
 	let extensionErrors = 0;
 	let errorTurns = 0;
+	let repairFailures = 0;
 	let firstError = "";
 	/** @type {number | null} */
 	let inputTokens = null;
@@ -39,8 +40,9 @@ export function createEventCounter() {
 			if (event.type === "turn_end") {
 				turns++;
 				if (event.message?.stopReason === "error") {
-					errorTurns++;
-					if (errorTurns === 1) firstError = String(event.message.errorMessage ?? "no error message").replace(/\s+/g, " ").trim().slice(0, 200);
+					const message = String(event.message.errorMessage ?? "no error message");
+					if (message.startsWith("HARNESS-REPAIR-FAILED: ")) repairFailures++;
+					else if (++errorTurns === 1) firstError = message.replace(/\s+/g, " ").trim().slice(0, 200);
 				}
 				const usage = event.message?.usage;
 				if (!usage || typeof usage !== "object") return;
@@ -52,24 +54,31 @@ export function createEventCounter() {
 			} else if (event.type === "tool_execution_end") toolCalls++;
 			else if (event.type === "extension_error") extensionErrors++;
 		},
-		result: () => ({ turns, toolCalls, inputTokens, outputTokens, errorTurns, firstError, extensionErrors }),
+		result: () => ({ turns, toolCalls, inputTokens, outputTokens, errorTurns, repairFailures, firstError, extensionErrors }),
 	};
 }
 
 /**
- * Counts from the model-harness log of one run: the events repair_tool_call_as_text, repair_empty_response, budget_soft, budget_hard.
+ * Counts from the shared model-harness log of one run. A repair_failed event is not another retry.
  * @param {string} text
- * @returns {{ repairs: { toolCallAsText: number, emptyResponse: number }, budget: { soft: number, hard: number } }}
+ * @param {number} mainFailures main-session JSON markers, used when the corresponding log lines are missing
+ * @returns {{ repairs: { toolCallAsText: number, emptyResponse: number }, repairFailures: number, budget: { soft: number, hard: number } }}
  */
-export function countHarnessLog(text) {
-	const out = { repairs: { toolCallAsText: 0, emptyResponse: 0 }, budget: { soft: 0, hard: 0 } };
+export function countHarnessLog(text, mainFailures = 0) {
+	const out = { repairs: { toolCallAsText: 0, emptyResponse: 0 }, repairFailures: 0, budget: { soft: 0, hard: 0 } };
+	let loggedMain = 0;
 	for (const line of text.split(/\r?\n/)) {
-		const event = parse(line)?.event;
+		const row = parse(line);
+		const event = row?.event;
 		if (event === "repair_tool_call_as_text") out.repairs.toolCallAsText++;
 		else if (event === "repair_empty_response") out.repairs.emptyResponse++;
-		else if (event === "budget_soft") out.budget.soft++;
+		else if (event === "repair_failed") {
+			if (row.role === "subagent") out.repairFailures++;
+			else loggedMain++;
+		} else if (event === "budget_soft") out.budget.soft++;
 		else if (event === "budget_hard") out.budget.hard++;
 	}
+	out.repairFailures += Math.max(loggedMain, mainFailures);
 	return out;
 }
 

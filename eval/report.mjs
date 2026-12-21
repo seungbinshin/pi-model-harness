@@ -2,7 +2,7 @@
 // Report of evaluation runs. It reads every record (*.jsonl, not *.events.jsonl, and no file of a kept <task>-<n>.artifacts directory)
 // under the results directory, and prints one table for each model + variant (medians; a missing figure is "-") and, for each variant that is not the baseline,
 // the decision: adopt, do not adopt, or no decision, with the reason.
-// Adoption rule: the success rate is not lower than the baseline, and the token median or the turn median is lower.
+// Comparable runs with no request errors or repair failures: adopt if success is not lower and the token or turn median is lower.
 //
 // Usage: node eval/report.mjs <results dir> [--baseline <variant>] [--format md|json] [--out <file>]
 //   --baseline <variant>   the variant to compare with. Default: default

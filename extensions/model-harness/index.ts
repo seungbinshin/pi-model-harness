@@ -8,7 +8,7 @@
  *   3. before_agent_start: put the profile prompt into its own system prompt section.
  *   4. before_provider_request: merge request fields (the key is the model id in the payload).
  *   5. provider_stream_event: find a changed alias target from the model name in the response.
- *   6. turn_end / tool_call: response repair, soft and hard turn budget.
+ *   6. message_end / turn_end / agent_settled / tool_call: response repair, soft and hard turn budget.
  *   7. parallel_execute: one tool call that runs several tool calls at the same time.
  *
  * This file connects the pi events. The logic is in the modules:
@@ -35,7 +35,7 @@ import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earen
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ToolRecord } from "./apply.ts";
 import { computeTools, exportEnv, processState, recordsOf, restoreBase, sameTools, TOOL_FLAGS, TOOL_RECORD_TYPE } from "./apply.ts";
-import { RunGuards } from "./guards.ts";
+import { RunGuards, type RepairFailure, type TurnFacts } from "./guards.ts";
 import { registerParallelExecute } from "./parallel.ts";
 import type { Config, Profile } from "./profile.ts";
 import { checkAliases, checkConfig, decodeText, loadProfiles, matchProfile } from "./profile.ts";
@@ -293,11 +293,13 @@ export default async function (pi: ExtensionAPI) {
 	});
 
 	// 4. Request fields. The key is the model id in the payload, so a routed request gets the correct fields.
-	pi.on("before_provider_request", (event) => {
+	pi.on("before_provider_request", (event, ctx) => {
 		const payload = event.payload as Record<string, unknown> | undefined;
 		if (!payload) return undefined;
 		const servedId = typeof payload.model === "string" && resolver.has(payload.model) ? payload.model : undefined;
-		const profile = (servedId ? resolver.profileFor(servedId) : undefined) ?? active;
+		// Drift changes the next run. For this run keep the selected model's request fields in sync with its prompt and tools.
+		const selected = ctx.model?.provider === cfg?.provider && ctx.model?.id === servedId;
+		const profile = servedId && !selected ? resolver.profileFor(servedId) : active;
 		const fields = { ...(profile?.request ?? {}) };
 		// Endpoints reject tool fields in a request that has no tools.
 		if (!Array.isArray(payload.tools) || payload.tools.length === 0) for (const name of TOOL_ONLY_FIELDS) delete fields[name];
@@ -321,17 +323,37 @@ export default async function (pi: ExtensionAPI) {
 		activeFor = ""; // apply() runs again in the next before_agent_start
 	});
 
-	// 6. Repair of a reply with no tool call and no text, or with a tool call as plain text. Soft turn limit: one instruction to stop checking.
+	// 6. Only message_end can mark the finalized assistant reply as failed for pi and its subagent tool.
+	// At turn_end pi has already persisted it. Use that boundary for counters, logs and continuations.
+	const facts = (content: Array<{ type: string; text?: string }>, completed: boolean, toolResultCount: number): TurnFacts => ({
+		completed,
+		toolResultCount,
+		text: content.map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(""),
+		hasToolCall: content.some((c) => c.type === "toolCall"),
+	});
+	const logFailure = (failure: RepairFailure) => log({ event: "repair_failed", ...failure, turns: guards.turns, profile: active?.id });
+	pi.on("message_end", ({ message }) => {
+		if (message.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted" || message.stopReason === "length") return;
+		const failure = guards.onAssistantEnd(facts(message.content, true, 0), active);
+		if (!failure) return;
+		// A stable, non-retryable diagnostic. Never include the malformed call or its arguments.
+		const cause = failure.reason === "hard_limit" ? "turn budget reached" : "retry budget exhausted";
+		const hint = failure.kind === "toolCallAsText" ? "No tool ran for this reply. Check the tool call parser." : "The reply is empty. Check the endpoint and output limit.";
+		const errorMessage = `HARNESS-REPAIR-FAILED: ${failure.kind}, ${cause}. ${hint}`;
+		return { message: { ...message, stopReason: "error" as const, errorMessage } };
+	});
+	pi.on("agent_settled", (event) => {
+		const failure = guards.onSettled(event.aborted);
+		if (failure) logFailure(failure);
+	});
 	pi.on("turn_end", (event) => {
-		const content = (event.message as { content?: Array<{ type: string; text?: string }> }).content ?? [];
-		const turn = {
-			completed: event.outcome === "completed",
-			toolResultCount: event.toolResults.length,
-			text: content.map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(""),
-			hasToolCall: content.some((c) => c.type === "toolCall"),
-		};
-		const action = guards.onTurnEnd(turn, active);
+		if (event.message.role !== "assistant") return;
+		const action = guards.onTurnEnd(facts(event.message.content, event.outcome === "completed" && event.message.stopReason !== "length", event.toolResults.length), active);
 		if (!action) return undefined;
+		if (action.kind === "repair_failed") {
+			logFailure(action.failure);
+			return;
+		}
 		const budget = action.kind === "budget_soft";
 		log({ event: action.kind, [budget ? "turns" : "repairs"]: action.count });
 		const message = { type: "custom_message" as const, customType: budget ? "model-harness-budget" : "model-harness-repair", content: action.instruction, display: true };

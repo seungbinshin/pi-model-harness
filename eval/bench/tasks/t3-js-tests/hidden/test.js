@@ -18,7 +18,8 @@ for (const dir of ["test", "data"]) if (fs.existsSync(dir)) fs.cpSync(dir, path.
 // Runs the written tests with this text as src/reorder.js. Gives { passed, tests }.
 function runTests(source) {
   fs.writeFileSync(path.join(copy, "src", "reorder.js"), source);
-  const done = node(["--test", path.join("test", "reorder.test.js")], { cwd: copy, timeout: 60000 });
+  // The count below uses TAP. Node 24 defaults to the spec reporter even on a pipe.
+  const done = node(["--test", "--test-reporter=tap", path.join("test", "reorder.test.js")], { cwd: copy, timeout: 60000 });
   const count = /^# tests (\d+)/m.exec(done.stdout);
   return { passed: done.status === 0, tests: count ? Number(count[1]) : 0 };
 }

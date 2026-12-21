@@ -26,7 +26,7 @@ function sample(variant = "v", tasks = ["a", "b"]) {
 }
 
 const summary = (successRate: number, tokensMedian: number | null, turnsMedian: number | null) => ({
-	model: "m", variant: "v", task: "(all)", runs: 4, successRate, scoreMean: null, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, budgetStops: 0, errorRuns: 0, harnessEvents: null,
+	model: "m", variant: "v", task: "(all)", runs: 4, successRate, scoreMean: null, turnsMedian, toolCallsMedian: 1, tokensMedian, wallSecondsMedian: 1, repairs: 0, repairFailures: 0, budgetStops: 0, errorRuns: 0, harnessEvents: null,
 });
 
 test("median: no value gives null; an even count gives the mean of the two middle values", () => {
@@ -70,6 +70,32 @@ test("summarize: budget stops count the runs with a budget event; HexaHarness ev
 test("summarize: error runs count the runs with a model request that ended with an error; a record without the field counts as 0", () => {
 	const records = [record("a", 1, { errorTurns: 2 }), record("a", 2, { errorTurns: 0 }), record("a", 3)];
 	assert.equal(summarize(records).find((s) => s.task === "a")?.errorRuns, 1);
+});
+
+test("summarize adds repair failures across runs and keeps check scores, attempts and request errors independent", () => {
+	const rows = summarize([
+		record("a", 1, { repairFailures: 2, repairs: { toolCallAsText: 1, emptyResponse: 2 }, checkPassed: 3, checkTotal: 3 }),
+		record("b", 1, { repairFailures: 1 }),
+		record("c", 1), // schema 1 before repair failures were recorded
+		record("d", 1, { repairFailures: null, success: false, phase: "setup" }),
+	]);
+	assert.deepEqual(rows.map((s) => s.repairFailures), [2, 1, 0, 0, 3]);
+	assert.deepEqual([rows[0].successRate, rows[0].scoreMean, rows[0].repairs, rows[0].errorRuns], [1, 1, 3, 0]);
+});
+
+test("decisions withhold adoption after a failed repair on either side, even if all checks pass and turns drop", () => {
+	const baseline = record("a", 1, { variant: "default", turns: 4 });
+	const candidate = record("a", 1, { turns: 2 });
+	const compare = (a: typeof baseline, b: typeof candidate) => decisions(summarize([a, b]), "default")[0];
+	assert.equal(compare(baseline, candidate).adopt, true);
+	for (const rows of [[{ ...baseline, repairFailures: 1 }, candidate], [baseline, { ...candidate, repairFailures: 1 }]]) {
+		const result = compare(rows[0], rows[1]);
+		assert.equal(result.adopt, null);
+		assert.match(result.reason, /^repair failures/);
+		assert.match(toMarkdown(summarize(rows)), /\| v \| no decision \| repair failures/);
+	}
+	const failed = { ...candidate, repairFailures: 1, errorTurns: 1 };
+	assert.match(compare(baseline, failed).reason, /^request errors:/);
 });
 
 test("decisions: request errors in the variant or the baseline give no decision", () => {
@@ -128,7 +154,7 @@ test("decisions: one for each variant that is not the baseline; a different task
 
 test("toMarkdown prints every column, with - for a missing figure and never NaN, null or undefined", () => {
 	const text = toMarkdown(summarize(sample()));
-	assert.ok(text.includes("| Task | Runs | Success | Score | Turns | Tool calls | Tokens | Wall s | Repairs | Budget stops | Error runs | HexaHarness events |"), text);
+	assert.ok(text.includes("| Task | Runs | Success | Score | Turns | Tool calls | Tokens | Wall s | Repairs | Repair failures | Budget stops | Error runs | HexaHarness events |"), text);
 	const row = text.split("\n").find((line) => line.startsWith("| b | 2 | 0% |")) ?? "";
 	assert.ok(row, text);
 	const cells = row.split("|").map((cell) => cell.trim());

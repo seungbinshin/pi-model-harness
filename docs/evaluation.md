@@ -1,6 +1,6 @@
 # 프로필 평가
 
-프로필 값은 공개 자료에서 가져온 시작값이다. 사내 모델에 맞는지는 측정해서 정한다.
+번들 프로필 값은 시작값이다. 사내 모델에 맞는지는 측정해서 정한다.
 `eval/run.mjs`는 과제 묶음을 순정 pi로 실행하고 실행마다 기록 1개를 남긴다. `eval/report.mjs`는 기록을 표로 만들고 기준선과 비교해서 채택 여부를 판정한다.
 
 ```bash
@@ -163,6 +163,16 @@ node eval/validate.mjs --tasks-dir ~/eval-tasks --solutions-dir ~/eval-solutions
 | `the task set differs from the baseline` | 과제 묶음이나 과제별 실행 횟수가 기준선과 다르다 |
 | `the token median and the turn median cannot be compared` | 양쪽 중 한쪽에 토큰 수치와 턴 수치가 없다 |
 | `request errors: ...` | 변형이나 기준선에 모델 요청이 오류로 끝난 실행이 있다. [요청 오류](#요청-오류)를 본다 |
+| `repair failures ...` | 변형이나 기준선에 [응답 복구 실패](#응답-복구-실패)가 있다 |
+
+### 응답 복구 실패
+
+복구 도중 실행이 끝나면 턴이나 토큰이 줄어도 작업 효율이 좋아졌다고 볼 수 없다. `check.sh`의 성공 여부와 점수는 그대로 두고, 복구 실패가 한 번이라도 있으면 채택 판정을 보류한다.
+
+- 메인 세션은 로그의 `repair_failed` 수와 JSON의 `HARNESS-REPAIR-FAILED:` 오류 수 중 큰 값을 쓴다. 두 곳에 기록된 같은 실패를 두 번 세지 않는다. 여기에 서브에이전트가 로그에 남긴 `repair_failed` 수를 더한다.
+- 복구 요청과 실패는 별도로 센다. 빈 응답에 한 번 다시 요청했는데 또 빈 응답으로 끝나면 `Repairs`와 `Repair failures`가 각각 1이다. 실행기 출력에는 `1 repair failure(s)`가 붙는다.
+- 하네스가 표시한 복구 실패는 모델 요청 오류에 더하지 않는다. 복구 요청 자체가 서버 오류로 끝나면 두 열에 모두 기록하고 판정 이유로 요청 오류를 먼저 보여준다.
+- 이전 기록에는 `repairFailures`가 없어 합계에 0으로 반영한다. 복구 실패 여부를 확인하려면 같은 버전으로 두 변형을 다시 실행한다.
 
 ### 요청 오류
 
@@ -201,6 +211,7 @@ node eval/validate.mjs --tasks-dir ~/eval-tasks --solutions-dir ~/eval-solutions
 | `errorTurns` | 오류로 끝난 모델 요청의 수 |
 | `inputTokens`, `outputTokens` | 턴마다 엔드포인트가 알려준 사용량의 합. 입력에는 캐시 토큰을 더한다. 엔드포인트가 사용량을 주지 않으면 `null`이다 |
 | `repairs`, `budget` | 확장 로그의 복구와 턴 예산 이벤트 수 |
+| `repairFailures` | 실행 중 기록한 응답 복구 실패 횟수. 서브에이전트 포함 |
 | `hexaharness` | 작업 폴더의 HexaHarness trip wire 수(`sensor-regression`, `repeated-error`). HexaHarness 이벤트가 없으면 `null` |
 | `extensionErrors` | 확장 오류 수. pi 1.8.0의 JSON 모드는 stderr에 `Extension error (...)`를 쓴다. 이 줄도 센다 |
 | `piExit`, `checkExit`, `timedOut` | 종료 코드와 제한 시간 초과 여부 |
@@ -218,6 +229,7 @@ node eval/validate.mjs --tasks-dir ~/eval-tasks --solutions-dir ~/eval-solutions
 | Score | [점수](#점수)의 평균. 점수가 있는 과제의 실행만 쓴다. 그런 과제가 없으면 `-` |
 | Turns, Tool calls, Tokens, Wall s | 중앙값. 그 수치가 있는 실행만 쓴다. 수치가 없으면 `-` |
 | Repairs | 복구 요청 수의 합 |
+| Repair failures | 응답 복구 실패 횟수의 합 |
 | Budget stops | 소프트 또는 하드 턴 한도가 작동한 실행의 수 |
 | Error runs | 모델 요청이 오류로 끝난 실행의 수 |
 | HexaHarness events | trip wire 수의 합. HexaHarness 이벤트가 있는 실행이 없으면 `-` |

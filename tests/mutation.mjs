@@ -28,10 +28,10 @@ const MUTATIONS = [
 	{ fail: ["T5f"], what: "ids that are only in aliases.json are not served", file: "extensions/model-harness/resolve.ts", find: "for (const id of Object.keys(this.aliases)) if (!this.ids.includes(id)) this.ids.push(id);", put: "" },
 	{ fail: ["T5g"], what: "aliases.json is not tried when the endpoint name matches no profile", file: "extensions/model-harness/resolve.ts", find: "[this.reported.get(servedId), this.aliases[servedId], servedId]", put: "[this.reported.get(servedId) ?? this.aliases[servedId], servedId]" },
 	{ fail: ["T6", "T3d"], what: "profile environment variables are not exported", file: "extensions/model-harness/apply.ts", find: "for (const name of state.exported) env[name] = values[name];", put: "" },
-	{ fail: ["T7"], what: "no repair of a tool call that arrives as text", file: "extensions/model-harness/guards.ts", find: "if (looksLikeToolCall(turn.text) && this.textRepairs < (profile?.repair?.toolCallAsText ?? 0)) {", put: "if (looksLikeToolCall(turn.text) && this.textRepairs < 0) {" },
-	{ fail: ["T7b"], what: "the text repair has no limit", file: "extensions/model-harness/guards.ts", find: "if (looksLikeToolCall(turn.text) && this.textRepairs < (profile?.repair?.toolCallAsText ?? 0)) {", put: "if (looksLikeToolCall(turn.text) && (profile?.repair?.toolCallAsText ?? 0) > 0) {" },
+	{ fail: ["T7"], what: "no repair of a tool call that arrives as text", file: "extensions/model-harness/guards.ts", find: 'looksLikeToolCall(turn.text) ? "toolCallAsText"', put: 'false ? "toolCallAsText"' },
+	{ fail: ["T7b"], what: "the text repair exceeds the configured limit", file: "extensions/model-harness/guards.ts", find: "if (repairs >= limit)", put: "if (repairs > limit)" },
 	{ fail: ["T8"], what: "a subagent keeps the subagent tool", file: "extensions/model-harness/apply.ts", find: 'if (options.role === "subagent") disable.add("subagent"); // one level of delegation only', put: "" },
-	{ fail: ["T10"], what: "no repair of an empty reply", file: "extensions/model-harness/guards.ts", find: 'if (!turn.hasToolCall && turn.text.trim() === "" && this.emptyRepairs < (profile?.repair?.emptyResponse ?? 0)) {', put: 'if (!turn.hasToolCall && turn.text.trim() === "" && this.emptyRepairs < 0) {' },
+	{ fail: ["T10"], what: "no repair of an empty reply", file: "extensions/model-harness/guards.ts", find: '!turn.text.trim() ? "emptyResponse"', put: 'false ? "emptyResponse"' },
 	{ fail: ["T11"], what: "/harness does not show the limits", find: "...(definition ? [`limits: context window", put: "...(definition && false ? [`limits: context window" },
 	{ fail: ["T13"], what: "embedding and reranker models are registered as chat models", file: "extensions/model-harness/resolve.ts", find: '.filter((id) => (this.profileFor(id).kind ?? "chat") === "chat");', put: ";" },
 	{ fail: ["T14"], what: "the context limit of the endpoint is not read", file: "extensions/model-harness/resolve.ts", find: "if (limit) model.limit = limit as number;", put: "" },
@@ -78,6 +78,9 @@ const MUTATIONS = [
 	{ fail: ["M2"], what: "the agent definitions are not read with the YAML reader of pi", file: "scripts/delegation.mjs", find: "const byPi = readWithPi(piMain, files.map((file) => join(dir, file)));", put: "const byPi = undefined;" },
 	{ fail: ["M2"], what: "a definition that pi cannot read does not fail the line agents", file: "scripts/delegation.mjs", find: "const toolReadsAgents = broken.length === 0;", put: "const toolReadsAgents = true;" },
 	{ fail: ["M7"], what: "SIGINT ends the testbench and leaves the pi process", file: "scripts/delegation.mjs", find: "for (const child of children) stopTree(child, () => --left === 0 && process.exit(status));", put: "process.exit(status);" },
+	{ fail: ["T5h"], what: "request fields change during a repair", find: "servedId && !selected ?", put: "servedId ?" },
+	{ fail: ["T7b", "T7c", "T10b"], what: "a failed repair is reported as a completed assistant message", find: 'stopReason: "error" as const, errorMessage', put: 'stopReason: "stop" as const, errorMessage' },
+	{ fail: ["T10c"], what: "a provider error during repair is not recorded", find: "if (failure) logFailure(failure);", put: "" },
 ];
 
 const only = process.argv.slice(2).map(Number);

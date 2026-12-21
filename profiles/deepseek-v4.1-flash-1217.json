@@ -1,0 +1,43 @@
+{
+  "id": "deepseek-v4.1-flash-1217",
+  "match": [
+    "deepseek-v4.1-flash-1217"
+  ],
+  "notes": [
+    "Starting values copied from the DeepSeek-V4.1-Flash-1017 profile. Verify limits, sampling, tool calls and turn budgets on your 1217 endpoint.",
+    "Only the dated name selects this profile. The unversioned family name keeps its 1017 profile."
+  ],
+  "model": {
+    "reasoning": true,
+    "input": [
+      "text"
+    ],
+    "contextWindow": 1000000,
+    "maxTokens": 32768,
+    "samplingParams": {
+      "temperature": 1.0,
+      "top_p": 0.95
+    }
+  },
+  "thinkingLevel": "high",
+  "tools": {
+    "enable": [
+      "parallel_execute"
+    ]
+  },
+  "prompt": "prompts/deepseek-v4.1-flash-1217.md",
+  "request": {
+    "parallel_tool_calls": false
+  },
+  "budget": {
+    "softTurns": 15,
+    "hardTurns": 40
+  },
+  "repair": {
+    "toolCallAsText": 1,
+    "emptyResponse": 1
+  },
+  "env": {
+    "HEXAHARNESS_PROFILE": "guided"
+  }
+}
